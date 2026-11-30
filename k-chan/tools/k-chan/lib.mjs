@@ -42,14 +42,85 @@ export function labelOf(t) {
   return t?.address ?? "?";
 }
 
+// ---------------------------------------------------------------- the character's states
+// Like an animator: herdr-core's four statuses map onto the character's states (`map`), an agent
+// can put its terminal in one of the character's own states for a while (`k-chan state <name>`),
+// and `transitions` play a state once on the way from one state to another.
+
+/** The four herdr-core statuses; every character has them. Only `done` pops the window up. */
+export const BUILTIN_STATES = {
+  idle: { popup: false, describe: "閒著,沒在做事" },
+  working: { popup: false, describe: "正在做事" },
+  blocked: { popup: false, describe: "在等使用者決定 / 回答" },
+  done: { popup: true, describe: "做完了,等使用者來看" },
+};
+
+/** All of a character's states by name: the four built-in ones (its own settings over them) and its own. */
+export function statesOf(character) {
+  const own = character?.states && typeof character.states === "object" ? character.states : {};
+  const all = {};
+  for (const [k, v] of Object.entries(BUILTIN_STATES)) all[k] = { ...v, ...(own[k] || {}), builtin: true };
+  for (const [k, v] of Object.entries(own)) {
+    if (!all[k] && /^[\w-]{1,40}$/.test(k) && v && typeof v === "object") all[k] = { popup: false, ...v };
+  }
+  return all;
+}
+
+/** Whether an agent may put its terminal in this state: only states the character defines. */
+export function checkState(character, name) {
+  const states = statesOf(character);
+  return { ok: Object.hasOwn(states, name), names: Object.keys(states) };
+}
+
+/** The character state a herdr status shows as (`map`, else the same name). */
+export function mapStatus(character, herdr) {
+  const m = character?.map?.[herdr];
+  return m && Object.hasOwn(statesOf(character), m) ? m : herdr;
+}
+
+/** How long an agent's own state lasts without being said again. */
+export const OVERRIDE_MS = 10 * 60 * 1000;
+
+/** The state a terminal shows: what its agent said (if still fresh and defined), else its herdr status mapped. */
+export function effectiveState(character, herdr, override, now = Date.now(), ttl = OVERRIDE_MS) {
+  if (override && now - override.t < ttl && checkState(character, override.state).ok) return override.state;
+  return herdr ? mapStatus(character, herdr) : null;
+}
+
+/** The state to play once between `from` and `to`, or null: the first transition that matches (`from: "*"` is any state). */
+export function transitionFor(character, from, to) {
+  const states = statesOf(character);
+  for (const t of Array.isArray(character?.transitions) ? character.transitions : []) {
+    if (!t || t.to !== to || !(t.from === "*" || t.from === from)) continue;
+    if (!t.via || t.via === to || !Object.hasOwn(states, t.via)) continue;
+    return { via: t.via, exitAfter: Number.isFinite(t.exitAfter) && t.exitAfter > 0 ? t.exitAfter : null };
+  }
+  return null;
+}
+
+/**
+ * Whether entering `to` from `from` pops the window up: the state says `popup`, except a terminal
+ * that was only idle becoming done (nothing was being waited for).
+ */
+export function popsUp(character, from, to) {
+  if (!from || from === to) return false;
+  if (to === "done" && from === "idle") return false;
+  return !!statesOf(character)[to]?.popup;
+}
+
 export const DEFAULT_LINES = {
   done: ["{name} 做完了~ 來看看吧!", "報告!{name} 完成囉!", "{name} 好了,換你了~"],
+  working: ["{name} 努力中…"],
+  blocked: ["{name} 在等你決定~"],
+  idle: ["{name} 閒著"],
 };
 
 /** Picks a line for the state (the character's own, else the defaults) and fills in {name}. */
 export function pickLine(state, name, character, rand = Math.random) {
-  const own = character?.states?.[state]?.lines;
-  const lines = Array.isArray(own) && own.length ? own : DEFAULT_LINES[state] || ["{name}"];
+  const def = character?.states?.[state];
+  const own = def?.lines;
+  const fallback = DEFAULT_LINES[state] || [def?.describe ? `{name}:${def.describe}` : `{name}:${state}`];
+  const lines = Array.isArray(own) && own.length ? own : fallback;
   const line = lines[Math.floor(rand() * lines.length) % lines.length];
   return String(line).replaceAll("{name}", name);
 }
@@ -62,10 +133,32 @@ export function pickVoice(state, character, rand = Math.random) {
 }
 
 /**
- * The window spec to write: keeps what the helper wrote back (place, size, collapsed) from the
- * old spec, pops it open again (not collapsed, not minimized), and never takes the keyboard.
+ * A state's 2D animation, checked: { file, loop, frames, fps, frameWidth, frameHeight } for a
+ * sprite sheet (frames left to right, then the next row), or { file, loop } for an image that
+ * animates by itself (animated WebP / PNG / GIF). Null when the state has none.
  */
-export function nextSpec(old, { html, data, place }) {
+export function animOf(state, character) {
+  const a = character?.states?.[state]?.anim;
+  if (!a) return null;
+  const spec = typeof a === "string" ? { file: a } : a;
+  if (typeof spec.file !== "string" || !spec.file) return null;
+  const out = { file: spec.file, loop: spec.loop !== false };
+  const n = (v) => Number.isFinite(v) && v > 0;
+  if (n(spec.frames) && n(spec.frameWidth) && n(spec.frameHeight)) {
+    Object.assign(out, { frames: Math.floor(spec.frames), frameWidth: spec.frameWidth, frameHeight: spec.frameHeight, fps: n(spec.fps) ? spec.fps : 12 });
+  }
+  return out;
+}
+
+export const DEFAULT_OPACITY = { opacity: 0.85, behindOpacity: 0.35, hoverOpacity: 1 };
+
+/**
+ * The window spec to write: keeps what the helper wrote back (place, size, collapsed) from the
+ * old spec, and never takes the keyboard. `reopen` pops it open again (not collapsed, not
+ * minimized); without it the window only gets new data where it is.
+ * Faded while idle (opacity), more so when the window you work in is under it, solid under the mouse.
+ */
+export function nextSpec(old, { html, data, place, look = {}, reopen = true }) {
   const spec = { ...(old || {}) };
   spec.title = "k-chan";
   spec.html = html;
@@ -73,8 +166,14 @@ export function nextSpec(old, { html, data, place }) {
   spec.topmost = true;
   spec.frame = false;
   spec.focus = false;
-  spec.collapsed = false;
-  spec.minimized = false;
+  if (reopen || !old) {
+    spec.collapsed = false;
+    spec.minimized = false;
+  }
+  for (const k of Object.keys(DEFAULT_OPACITY)) {            // whole-window see-through (config.window can change it)
+    const v = look[k];
+    spec[k] = Number.isFinite(v) ? Math.min(1, Math.max(0.1, v)) : DEFAULT_OPACITY[k];
+  }
   if (!old) {
     spec.width = 260;
     spec.height = 340;

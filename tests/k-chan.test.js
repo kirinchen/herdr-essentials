@@ -59,3 +59,72 @@ test("the page shows the watcher's data as text, not markup", () => {
   const page = readFileSync(join(ROOT, "k-chan", "tools", "k-chan", "page.html"), "utf8");
   assert.doesNotMatch(page, /\.innerHTML\s*=\s*[^;]*\bd\./, "data from the watcher goes through textContent");
 });
+
+test("the window is see-through by default and config can change it", () => {
+  const d = L.nextSpec(null, { html: "", data: {} });
+  assert.deepEqual([d.opacity, d.behindOpacity, d.hoverOpacity], [0.85, 0.35, 1]);
+  const c = L.nextSpec(d, { html: "", data: {}, look: { opacity: 0.6, hoverOpacity: 5 } });
+  assert.deepEqual([c.opacity, c.behindOpacity, c.hoverOpacity], [0.6, 0.35, 1]);
+});
+
+// ---- the character's states (like an animator)
+const CH = {
+  map: { working: "busy" },
+  states: {
+    busy: { pose: "think" },
+    testing: { describe: "running tests", lines: ["{name} testing"] },
+    cheer: { popup: true, anim: { file: "anim/cheer.webp", frames: 8, frameWidth: 64, frameHeight: 80, fps: 10, loop: false } },
+    "bad name!": {},
+  },
+  transitions: [{ from: "*", to: "done", via: "cheer", exitAfter: 2 }, { from: "busy", to: "idle", via: "nope" }],
+};
+
+test("states: the four herdr ones plus the character's own; agents may only say defined ones", () => {
+  assert.deepEqual(Object.keys(L.statesOf(CH)), ["idle", "working", "blocked", "done", "busy", "testing", "cheer"]);
+  assert.equal(L.statesOf(null).done.popup, true);
+  assert.equal(L.checkState(CH, "testing").ok, true);
+  assert.equal(L.checkState(CH, "dancing").ok, false);
+  assert.equal(L.checkState(CH, "bad name!").ok, false);
+});
+
+test("map: herdr status → character state, else the same name", () => {
+  assert.equal(L.mapStatus(CH, "working"), "busy");
+  assert.equal(L.mapStatus(CH, "done"), "done");
+  assert.equal(L.mapStatus({ map: { idle: "ghost" } }, "idle"), "idle");
+});
+
+test("an agent's state wins while fresh, and only if the character has it", () => {
+  const now = 1_000_000;
+  assert.equal(L.effectiveState(CH, "working", { state: "testing", t: now - 1000 }, now), "testing");
+  assert.equal(L.effectiveState(CH, "working", { state: "testing", t: now - L.OVERRIDE_MS }, now), "busy");
+  assert.equal(L.effectiveState(CH, "working", { state: "dancing", t: now }, now), "busy");
+  assert.equal(L.effectiveState(CH, null, null, now), null);
+});
+
+test("transitions: any-state match, the via state must exist", () => {
+  assert.deepEqual(L.transitionFor(CH, "busy", "done"), { via: "cheer", exitAfter: 2 });
+  assert.equal(L.transitionFor(CH, "busy", "idle"), null);
+  assert.equal(L.transitionFor(null, "working", "done"), null);
+});
+
+test("popping up: popup states do, idle → done and the first sight don't", () => {
+  assert.equal(L.popsUp(CH, "busy", "done"), true);
+  assert.equal(L.popsUp(CH, "idle", "done"), false);
+  assert.equal(L.popsUp(CH, undefined, "done"), false);
+  assert.equal(L.popsUp(CH, "busy", "testing"), false);
+  assert.equal(L.popsUp(CH, "busy", "cheer"), true);
+});
+
+test("own states' lines fall back to their description; animations are checked", () => {
+  assert.equal(L.pickLine("testing", "api", CH), "api testing");
+  assert.equal(L.pickLine("cheer", "api", CH), "api:cheer");
+  assert.deepEqual(L.animOf("cheer", CH), { file: "anim/cheer.webp", loop: false, frames: 8, frameWidth: 64, frameHeight: 80, fps: 10 });
+  assert.deepEqual(L.animOf("x", { states: { x: { anim: "a.webp" } } }), { file: "a.webp", loop: true });
+  assert.equal(L.animOf("busy", CH), null);
+});
+
+test("an update in place keeps the window collapsed", () => {
+  const old = { ...L.nextSpec(null, { html: "", data: {} }), collapsed: true };
+  assert.equal(L.nextSpec(old, { html: "", data: {}, reopen: false }).collapsed, true);
+  assert.equal(L.nextSpec(old, { html: "", data: {} }).collapsed, false);
+});

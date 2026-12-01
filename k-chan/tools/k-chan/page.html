@@ -25,6 +25,8 @@
   @keyframes wave { from { transform: rotate(-12deg); } to { transform: rotate(18deg); } }
   .bob { animation: bob 2.4s ease-in-out infinite; }
   @keyframes bob { 50% { transform: translateY(-3px); } }
+  .char .anim { display: block; background-repeat: no-repeat; image-rendering: auto; }
+  .char img.anim { max-width: 240px; max-height: 196px; object-fit: contain; }
   .collapsed .full { display: none; }
   .mini { display: none; position: absolute; inset: 0; border-radius: 50%; overflow: hidden; cursor: pointer; }
   .collapsed .mini { display: block; }
@@ -34,13 +36,17 @@
   <div class="chip"><span class="dot"></span><b id="who">k-chan</b><span id="st">· done</span><span class="sp"></span>
     <button id="mute" title="靜音 / 出聲">🔊</button><button id="min" title="收起">–</button><button id="x" title="關掉">✕</button></div>
   <div class="bubble"><span id="line">…</span><small id="more"></small></div>
-  <div class="char" id="char" data-float-drag-click title="點一下:跳到那個 terminal;按住拖:移動"></div>
+  <div class="char" id="char" data-float-drag-click title="點一下:跳到那個 terminal;按住拖:移動;右鍵:設定"></div>
   <div class="bar"><input id="say" placeholder="打字給它…(Enter 送出)"><button id="send" title="送進那個 terminal">➤</button></div>
 </div>
 <div class="mini" id="mini" data-float-drag-click title="點開"></div>
 <script>
 // The watcher (k-chan/tools/k-chan/watch.mjs) sends data { seq, state, name, address, line, more,
-// voice (data: URL or null), volume, muted }. Everything from it is shown as text, never as markup.
+// voice (data: URL or null), anim, via: { state, exitAfter, anim } | null, volume, muted }.
+// anim is { src, loop, frames?, fps?, frameWidth?, frameHeight? }: a sprite sheet when it has
+// frames (left to right, then the next row), else an image that animates by itself.
+// A new seq pops the window up (wave + speak); a new state with the same seq only changes the
+// animation. Everything from the watcher is shown as text, never as markup.
 const $ = (id) => document.getElementById(id);
 function chara(waving) {
   const E = '" stroke="#f6d7c3" stroke-width="12" fill="none" stroke-linecap="round"/>';
@@ -108,8 +114,55 @@ function speak(d) {
   } else babble(d.line || "", volume);
 }
 
+// ---- 2D animation: plays a state's anim (or the placeholder drawing when it has none)
+let animRun = 0;                                            // bumped to stop the one playing
+function play(a, { once = false, exitAfter = null, waving = false, onEnd = null } = {}) {
+  const run = ++animRun;
+  const box = $("char");
+  const end = (secs) => { if (once && onEnd) setTimeout(() => { if (run === animRun) onEnd(); }, secs * 1000); };
+  if (!a || !a.src) { box.innerHTML = chara(waving); end(exitAfter || 1.5); return; }
+  const img = new Image();
+  img.onerror = () => { if (run === animRun) { box.innerHTML = chara(waving); end(exitAfter || 1.5); } };
+  img.onload = () => {
+    if (run !== animRun) return;
+    box.textContent = "";
+    if (!a.frames) {                                        // animates by itself
+      img.className = "anim"; box.append(img);
+      end(exitAfter || 1.5);
+      return;
+    }
+    const fw = a.frameWidth || img.naturalWidth / a.frames;  // no frame size: one row of equal frames
+    const fh = a.frameHeight || img.naturalHeight;
+    const cols = Math.max(1, Math.floor(img.naturalWidth / fw));
+    const k = Math.min(240 / fw, 196 / fh);                 // fit the character area, keep the shape
+    const el = document.createElement("div");
+    el.className = "anim";
+    el.style.width = fw * k + "px"; el.style.height = fh * k + "px";
+    el.style.backgroundImage = "url(" + JSON.stringify(a.src) + ")";
+    el.style.backgroundSize = img.naturalWidth * k + "px " + img.naturalHeight * k + "px";
+    box.append(el);
+    const start = performance.now(), fps = a.fps || 12, loop = once ? false : a.loop !== false;
+    const total = exitAfter || a.frames / fps;
+    if (once) end(total);
+    (function step(now) {
+      if (run !== animRun) return;
+      let i = Math.floor(((now - start) / 1000) * fps);
+      i = loop ? i % a.frames : Math.min(i, a.frames - 1);
+      el.style.backgroundPosition = -(i % cols) * fw * k + "px " + -Math.floor(i / cols) * fh * k + "px";
+      requestAnimationFrame(step);
+    })(start);
+  };
+  img.src = a.src;
+}
+/** The state's animation, after its transition (played once) when there is one. */
+function enter(d, waving) {
+  const then = () => play(d.anim, { waving });
+  if (d.via) play(d.via.anim, { once: true, exitAfter: d.via.exitAfter, waving, onEnd: then });
+  else then();
+}
+
 // ---- data from the watcher
-let cur = {}, lastSeq = null, muted = false;
+let cur = {}, lastSeq = null, lastState = null, muted = false;
 float.onData((d) => {
   if (!d) return;
   cur = d; muted = !!d.muted;
@@ -118,11 +171,16 @@ float.onData((d) => {
   $("line").textContent = d.line || "";
   $("more").textContent = d.more || "";
   $("mute").textContent = muted ? "🔇" : "🔊";
-  if (d.seq !== lastSeq) {                                  // a new finish: pop, wave, speak
-    lastSeq = d.seq;
-    $("char").innerHTML = chara(true);
+  // the Space's background (a #color the watcher checked); else the default gradient
+  document.body.style.background = /^#[0-9a-f]{3,8}$/i.test(d.background || "") ? d.background : "";
+  if (d.seq !== lastSeq) {                                  // popped up: pop, wave, speak
+    lastSeq = d.seq; lastState = d.state;
+    enter(d, true);
     const c = $("char"); c.classList.remove("pop"); void c.offsetWidth; c.classList.add("pop");
     speak(d);
+  } else if (d.state !== lastState) {                       // same window, the terminal moved on
+    lastState = d.state;
+    enter(d, false);
   }
 });
 float.onCollapsed((c) => document.body.classList.toggle("collapsed", !!c));
@@ -130,6 +188,8 @@ float.onCollapsed((c) => document.body.classList.toggle("collapsed", !!c));
 // ---- what you do, back to the watcher
 $("char").addEventListener("click", () => float.send({ act: "go", address: cur.address }));
 $("mini").addEventListener("click", () => float.expand());
+// right-click the character: this Space's k-chan settings
+$("char").addEventListener("contextmenu", (e) => { e.preventDefault(); float.send({ act: "config", address: cur.address }); });
 $("min").addEventListener("click", () => float.collapse({ width: 64, height: 64 }));
 $("x").addEventListener("click", () => float.send({ act: "close" }));
 $("mute").addEventListener("click", () => { muted = !muted; $("mute").textContent = muted ? "🔇" : "🔊"; float.send({ act: "mute", on: muted }); });

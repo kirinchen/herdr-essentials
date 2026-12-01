@@ -1,17 +1,34 @@
 #!/usr/bin/env node
-// k-chan watcher (herdr-essentials, Tide #300): when an agent finishes (herdr-core status
-// working/blocked → done), a character pops up on the desktop in a k-float window, waves and
-// says a line. Click it to go to that terminal, type to it to send text there.
+// k-chan watcher (herdr-essentials, Tide #300): a character on the desktop, in a k-float window,
+// that follows the agents. It pops up, waves and speaks when an agent finishes (herdr-core status
+// working/blocked → done) or enters one of the character's own states that pops up; click it to
+// go to that terminal, type to it to send text there.
 //
 //   watch.mjs start            run in the background (no-op if one is running); prints started|running
 //   watch.mjs run              run here, in the foreground
 //   watch.mjs stop             stop the background one
-//   watch.mjs show [NAME]      pop up once as if NAME had just finished (to try it; no terminal)
+//   watch.mjs show [NAME [ADDRESS]]   pop up once as if NAME had just finished (to try it; no terminal)
+//   watch.mjs states           the states this character has (what an agent may say)
+//   watch.mjs state NAME [--line TEXT] [--terminal T]   put this terminal in one of them for a while
+//   watch.mjs state --clear [--terminal T]               back to following herdr-core
+//   watch.mjs enable|disable --space ID [--name NAME] [--path FOLDER]   Chan on / off for a Space
+//   watch.mjs config [--space ID [--name NAME] [--path FOLDER]]         open the config window
+//   watch.mjs spaces           the Spaces k-chan knows (JSON)
+//
+// Off by default: only terminals in a Space with Chan on (the Space folder holds their cwd) are
+// watched. k-spaces' Space menu runs enable / disable / config; so does right-clicking the character.
+//
+// The terminal is $HC_TERMINAL_ID (set in every herdr-core terminal) unless --terminal is given.
+// An agent's state lasts until herdr-core's status for it changes, or 10 minutes
+// (config.overrideMinutes) without being said again.
 //
 // Works from files only, like k-float: the window is <App home>/data/k-float/windows/k-chan.json.
 // Its own files are under <App home>/data/k-chan/:
-//   config.json   { "character": "<id>", "voice": { "volume": 0.8, "when": "all" | "mute" } }
-//   characters/<id>/character.json (+ voice files)   see doc/k-chan-design.md
+//   config.json   { "character": "<id>", "voice": { "volume": 0.8, "when": "all" | "mute" },
+//                   "window": { "opacity": 0.85, "behindOpacity": 0.35, "hoverOpacity": 1 },
+//                   "overrideMinutes": 10 }
+//   characters/<id>/character.json (+ voice and animation files)   see doc/k-chan-design.md
+//   requests/<terminal>.json   what `state` asked for, until the watcher picks it up
 //   place.json    where the window was last put
 //   watch.pid, watch.log
 import fs from "node:fs";
@@ -22,11 +39,20 @@ import { spawn, execFile } from "node:child_process";
 import * as L from "./lib.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const HOME = process.env.HERDR_APP_HOME || path.join(os.homedir(), ".config", "herdr-app");
+// App home: --home (the k-spaces menu passes appHome()), else $HERDR_APP_HOME, else the default one.
+const ARGV = process.argv.slice(2);
+const homeAt = ARGV.indexOf("--home");
+const HOME_ARG = homeAt >= 0 ? ARGV.splice(homeAt, 2)[1] : null;
+const HOME = path.resolve(HOME_ARG || process.env.HERDR_APP_HOME ||
+  path.join(process.platform !== "win32" && process.env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config"), "herdr-app"));
 const D = path.join(HOME, "data", "k-chan");
+const REQ = path.join(D, "requests");
 const FD = path.join(HOME, "data", "k-float");
 const SPEC = path.join(FD, "windows", "k-chan.json");
 const EVENTS = path.join(FD, "events", "k-chan.jsonl");
+const CONF = path.join(FD, "windows", "k-chan-config.json");     // the config window
+const CONF_EVENTS = path.join(FD, "events", "k-chan-config.jsonl");
+const PREVIEW = "preview";                                       // the address a preview shows as
 const EXE = process.platform === "win32" ? "k-float.exe" : "k-float";
 const KFLOAT = process.env.K_CHAN_KFLOAT || path.join(HOME, "tools", "k-float", "target", "release", EXE);
 const HC = process.env.K_CHAN_HC || "hc";
@@ -34,12 +60,12 @@ const APP = process.env.K_CHAN_APP || "herdr-app";
 const POLL = Number(process.env.K_CHAN_POLL) || 15000;   // fallback re-read when no events arrive
 
 // Children don't inherit the session they were started from (CLAUDE.md: hc in scripts).
-const ENV = { ...process.env };
+const ENV = { ...process.env, HERDR_APP_HOME: HOME };      // the background watcher keeps this App home
 delete ENV.TMUX; delete ENV.CLAUDECODE;
 
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 const readJSON = (p, dflt = null) => { try { return JSON.parse(fs.readFileSync(p, "utf8")); } catch { return dflt; } };
-function writeJSON(p, v) {                                  // whole file at once: the helper never reads half of it
+function writeJSON(p, v) {                                  // whole file at once: the reader never sees half of it
   fs.mkdirSync(path.dirname(p), { recursive: true });
   const tmp = p + ".tmp" + process.pid;
   fs.writeFileSync(tmp, JSON.stringify(v, null, 2));
@@ -48,6 +74,7 @@ function writeJSON(p, v) {                                  // whole file at onc
 const run = (cmd, args) => new Promise((res) => execFile(cmd, args, { env: ENV, timeout: 15000, maxBuffer: 64 << 20, windowsHide: true },
   (err, stdout, stderr) => res({ ok: !err, stdout: String(stdout || ""), stderr: String(stderr || err?.message || "") })));
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+const safeName = (s) => String(s).replace(/[^\w.-]/g, "_");
 
 // ---------------------------------------------------------------- the character and settings
 function config() { return readJSON(path.join(D, "config.json"), {}) || {}; }
@@ -56,20 +83,40 @@ function character(cfg) {
   const dir = path.join(D, "characters", String(cfg.character).replace(/[^\w.-]/g, ""));
   return { dir, def: readJSON(path.join(dir, "character.json")) };
 }
-const MIME = { ".ogg": "audio/ogg", ".wav": "audio/wav", ".mp3": "audio/mpeg", ".m4a": "audio/mp4" };
-function voiceURL(dir, rel) {                                // a data: URL, since the page has no file access
+const WIN = process.platform === "win32";
+const spaceDir = (id) => path.join(D, "spaces", safeName(id));
+/** What a Space shows: its own states over the character's (L.lookFor), plus its settings. */
+function lookOf(cfg, spaceId) {
+  const { dir, def } = character(cfg);
+  const sp = spaceId ? cfg.spaces?.[spaceId] || null : null;
+  return { dir, sp, def: L.lookFor(def, dir, sp, spaceId ? spaceDir(spaceId) : null) };
+}
+const ttlOf = (cfg) => (Number(cfg.overrideMinutes) > 0 ? cfg.overrideMinutes * 60000 : L.OVERRIDE_MS);
+const MIME = {
+  ".ogg": "audio/ogg", ".wav": "audio/wav", ".mp3": "audio/mpeg", ".m4a": "audio/mp4",
+  ".webp": "image/webp", ".png": "image/png", ".gif": "image/gif",
+};
+const MAX_FILE = 4 << 20;
+function fileURL(dir, rel) {                                 // a data: URL, since the page has no file access
   if (!dir || !rel) return null;
   const p = path.resolve(dir, rel);
   if (!p.startsWith(path.resolve(dir) + path.sep)) return null;
   try {
     const buf = fs.readFileSync(p);
-    if (buf.length > 4 << 20) { log("voice file too big (>4 MB):", p); return null; }
-    return `data:${MIME[path.extname(p).toLowerCase()] || "audio/wav"};base64,${buf.toString("base64")}`;
-  } catch { log("voice file missing:", p); return null; }
+    if (buf.length > MAX_FILE) { log("file too big (>4 MB):", p); return null; }
+    return `data:${MIME[path.extname(p).toLowerCase()] || "application/octet-stream"};base64,${buf.toString("base64")}`;
+  } catch { log("file missing:", p); return null; }
+}
+function animData(def, state) {                              // the state's animation, with its file inlined
+  const a = L.animOf(state, def);
+  const src = a && fileURL(def?.states?.[state]?._dirs?.anim, a.file);
+  return src ? { ...a, file: undefined, src } : null;
 }
 
 // ---------------------------------------------------------------- the window
 let shown = null;                                            // address the window is about, or null
+let previewing = false;                                      // the window shows a preview from the config window
+let seq = 0;                                                 // changes when the window pops up again
 const queue = [];                                            // other finished terminals not looked at yet
 
 async function screenSize() {
@@ -84,47 +131,64 @@ async function screenSize() {
   return { width: Math.floor(+m[1] / scale), height: Math.floor(+m[2] / scale) };
 }
 
-async function show(t) {
+/**
+ * Shows terminal t in state `to` (it was in `from`). `reopen`: pop up, wave and speak; otherwise
+ * only change what the open window shows (nothing happens when it is closed).
+ */
+async function show(t, from, to, { reopen = true, line = null } = {}) {
+  const old = readJSON(SPEC);
+  if (!reopen && !old) return;
   const name = L.labelOf(t);
   const cfg = config();
-  const { dir, def } = character(cfg);
+  const { sp, def } = lookOf(cfg, t._space);
   const muted = cfg.voice?.when === "mute";
   const others = queue.filter((a) => a !== t.address);
+  const tr = L.transitionFor(def, from, to);
+  if (reopen) seq = Date.now();
   const data = {
-    seq: Date.now(), state: "done", name, address: t.address,
-    line: L.pickLine("done", name, def),
-    more: others.length ? `還有 ${others.length} 個也做完了` : "",
-    voice: muted ? null : voiceURL(dir, L.pickVoice("done", def)),
+    seq, state: to, name, address: t.address,
+    line: line || L.pickLine(to, name, def),
+    more: to === "done" && others.length ? `還有 ${others.length} 個也做完了` : "",
+    voice: muted || !reopen ? null : fileURL(def?.states?.[to]?._dirs?.voice, L.pickVoice(to, def)),
+    anim: animData(def, to),
+    via: tr ? { state: tr.via, exitAfter: tr.exitAfter, anim: animData(def, tr.via) } : null,
+    background: L.colorOf(sp?.background),
     volume: Number.isFinite(cfg.voice?.volume) ? cfg.voice.volume : 0.8,
     muted,
   };
-  const old = readJSON(SPEC);
-  const place = readJSON(path.join(D, "place.json")) || L.cornerPlace(await screenSize());
-  writeJSON(SPEC, L.nextSpec(old, { html: fs.readFileSync(path.join(HERE, "page.html"), "utf8"), data, place }));
+  const place = old ? null : readJSON(path.join(D, "place.json")) || L.cornerPlace(await screenSize());
+  const html = fs.readFileSync(path.join(HERE, "page.html"), "utf8");
+  const look = { ...(cfg.window || {}), ...(Number.isFinite(sp?.opacity) ? { opacity: sp.opacity } : {}) };
+  writeJSON(SPEC, L.nextSpec(old, { html, data, place, look, reopen }));
   shown = t.address;
-  const r = await run(KFLOAT, ["start", FD]);
-  if (!r.ok) log("k-float start failed:", r.stderr.trim(), "(is the helper built? ./install.sh)");
-  log("show", t.address, name);
+  previewing = t.address === PREVIEW;
+  if (reopen) {
+    const r = await run(KFLOAT, ["start", FD]);
+    if (!r.ok) log("k-float start failed:", r.stderr.trim(), "(is the helper built? ./install.sh)");
+  }
+  log(reopen ? "show" : "update", t.address, name, `${from} → ${to}`);
 }
 
 function dismiss() {
-  shown = null;
+  shown = null; previewing = false;
   try { fs.unlinkSync(SPEC); } catch {}
 }
 
 // ---------------------------------------------------------------- what you did in the window
-let evOffset = 0;
-function readEvents() {
-  let st; try { st = fs.statSync(EVENTS); } catch { evOffset = 0; return []; }
-  if (st.size < evOffset) evOffset = 0;                      // the helper started a new file
-  if (st.size === evOffset) return [];
-  const fd = fs.openSync(EVENTS, "r");
-  const buf = Buffer.alloc(st.size - evOffset);
-  fs.readSync(fd, buf, 0, buf.length, evOffset); fs.closeSync(fd);
+const evOffset = {};                                         // events file → how far it was read
+function readEvents(file) {
+  let st; try { st = fs.statSync(file); } catch { evOffset[file] = 0; return []; }
+  const at = evOffset[file] ?? 0;
+  if (st.size < at) evOffset[file] = 0;                      // the helper started a new file
+  if (st.size === (evOffset[file] ?? 0)) return [];
+  const from = evOffset[file] ?? 0;
+  const fd = fs.openSync(file, "r");
+  const buf = Buffer.alloc(st.size - from);
+  fs.readSync(fd, buf, 0, buf.length, from); fs.closeSync(fd);
   const text = buf.toString("utf8");
   const end = text.lastIndexOf("\n");
   if (end < 0) return [];
-  evOffset += Buffer.byteLength(text.slice(0, end + 1));
+  evOffset[file] = from + Buffer.byteLength(text.slice(0, end + 1));
   return text.slice(0, end).split("\n").filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
 }
 
@@ -135,7 +199,9 @@ async function onEvent(e) {
     shown = null;
   } else if (e.type === "message" && e.data) {
     const m = e.data;
-    if (m.act === "go" && m.address) {
+    if (m.act === "go" && m.address === PREVIEW) {
+      dismiss();
+    } else if (m.act === "go" && m.address) {
       const r = await run(APP, ["do", "agent.focus", "--terminal", m.address]);
       if (!r.ok) log("agent.focus failed:", r.stderr.trim());
       dismiss();
@@ -144,6 +210,8 @@ async function onEvent(e) {
       if (!r.ok) log("hc send failed:", r.stderr.trim());
     } else if (m.act === "close") {
       dismiss();
+    } else if (m.act === "config") {
+      await openConfig(terms.get(m.address)?._space || null);
     } else if (m.act === "mute") {
       const cfg = config();
       cfg.voice = { ...(cfg.voice || {}), when: m.on ? "mute" : "all" };
@@ -152,8 +220,184 @@ async function onEvent(e) {
   }
 }
 
+// ---------------------------------------------------------------- the states
+let prev = null;                                             // address → herdr-core status
+const terms = new Map();                                     // address → its entry in hc ls
+const eff = new Map();                                       // address → the state it shows
+const overrides = new Map();                                 // address → { state, line, t } an agent said
+
+/** Recomputes every terminal's state and acts on the ones that changed (one run at a time). */
+let chain = Promise.resolve();
+const evaluate = () => (chain = chain.then(evaluateNow, evaluateNow));
+async function evaluateNow() {
+  if (!prev) return;
+  const cfg = config();
+  const ttl = ttlOf(cfg), now = Date.now();
+  for (const [a, o] of overrides) if (now - o.t >= ttl || !prev.has(a)) overrides.delete(a);
+  for (const a of [...eff.keys()]) if (!prev.has(a)) eff.delete(a);
+  for (const [a, h] of prev) {
+    const { def } = lookOf(cfg, terms.get(a)?._space);
+    const to = L.effectiveState(def, h, overrides.get(a), now, ttl);
+    const from = eff.get(a);
+    eff.set(a, to);
+    if (from === undefined || from === to) continue;         // first sight only seeds
+    const line = overrides.get(a)?.state === to ? overrides.get(a).line : null;
+    if (L.popsUp(def, from, to)) await show(terms.get(a), from, to, { line });
+    else if (shown === a) await show(terms.get(a), from, to, { reopen: false, line });
+  }
+}
+
+/**
+ * Picks up what was asked with `watch.mjs state` (an agent's state) and `config` / `enable`
+ * (open the config window, re-read the Spaces). Returns { changed, ui: [requests for the window] }.
+ */
+function readRequests() {
+  let names; try { names = fs.readdirSync(REQ).filter((f) => f.endsWith(".json")); } catch { return { changed: false, ui: [] }; }
+  let changed = false;
+  const ui = [];
+  for (const f of names) {
+    const p = path.join(REQ, f);
+    const r = readJSON(p);
+    try { fs.unlinkSync(p); } catch {}
+    if (r?.ui) { ui.push(r); continue; }
+    if (!r?.terminal) continue;
+    if (r.clear) overrides.delete(r.terminal);
+    else if (r.state) overrides.set(r.terminal, { state: String(r.state), line: r.line ? String(r.line).slice(0, 200) : null, t: Date.now() });
+    changed = true;
+    log("state", r.terminal, r.clear ? "(clear)" : r.state);
+  }
+  return { changed, ui };
+}
+
+// ---------------------------------------------------------------- the config window
+// One k-float window (config.html) per App home, for one Space at a time: on/off, background,
+// opacity, and the states (animation, voice, lines; add your own). Opened from k-spaces' Space menu
+// (`watch.mjs config --space ID`) or by right-clicking the character.
+let confSpace = null;
+const STATE_NAME = /^[\w-]{1,40}$/;
+const UPLOAD = { anim: [".webp", ".png", ".gif"], voice: [".ogg", ".wav", ".mp3", ".m4a"] };
+
+function configData(spaceId) {
+  const cfg = config();
+  const { sp, def } = lookOf(cfg, spaceId);
+  const own = sp?.states || {};
+  const base = character(cfg).def;
+  const states = Object.entries(L.statesOf(def)).map(([name, v]) => {
+    const a = L.animOf(name, def);
+    return {
+      name, builtin: !!v.builtin, describe: v.describe || "", popup: !!v.popup,
+      anim: a ? { file: path.basename(a.file), frames: a.frames || 1, fps: a.fps || 12 } : null,
+      voice: Array.isArray(v.voice) && v.voice.length ? path.basename(String(v.voice[0])) : null,
+      lines: Array.isArray(v.lines) ? v.lines.join("\n") : "",
+      own: Object.hasOwn(own, name), character: Object.hasOwn(base?.states || {}, name),
+    };
+  });
+  return {
+    seq: Date.now(), space: spaceId,
+    spaces: Object.entries(cfg.spaces || {}).map(([id, x]) => ({ id, name: x.name || id, path: x.path || "", enabled: !!x.enabled })),
+    cfg: sp ? { enabled: !!sp.enabled, background: L.colorOf(sp.background) || "#fdf6ff",
+      opacity: Number.isFinite(sp.opacity) ? sp.opacity : cfg.window?.opacity ?? L.DEFAULT_OPACITY.opacity } : null,
+    states, character: cfg.character || null,
+  };
+}
+
+async function openConfig(spaceId, { raise = true } = {}) {
+  const cfg = config();
+  if (!spaceId || !cfg.spaces?.[spaceId]) spaceId = Object.keys(cfg.spaces || {})[0] || null;
+  confSpace = spaceId;
+  const old = readJSON(CONF);
+  if (!raise && !old) return;
+  const spec = { ...(old || {}), title: "k-chan config", html: fs.readFileSync(path.join(HERE, "config.html"), "utf8"),
+    data: configData(spaceId), topmost: true, frame: true, collapsed: false, minimized: false, focus: raise };
+  if (!old) { spec.width = 440; spec.height = 640; }
+  writeJSON(CONF, spec);
+  if (raise) {
+    const r = await run(KFLOAT, ["start", FD]);
+    if (!r.ok) log("k-float start failed:", r.stderr.trim());
+  }
+}
+
+function saveSpace(id, change) {
+  const cfg = config();
+  const sp = cfg.spaces?.[id];
+  if (!sp) return false;
+  change(sp);
+  writeJSON(path.join(D, "config.json"), cfg);
+  return true;
+}
+
+/** After a Space's settings changed: the config window and an open character window show them. */
+async function settingsChanged(id) {
+  await openConfig(id, { raise: false });
+  const t = shown && (shown === PREVIEW ? null : terms.get(shown));
+  if (t && t._space === id) await show(t, eff.get(shown), eff.get(shown), { reopen: false });
+  refresh();
+}
+
+async function onConfigEvent(e) {
+  if (e.type === "closed") { confSpace = null; return; }
+  if (e.type !== "message" || !e.data) return;
+  const m = e.data, id = m.space;
+  if (m.act === "pick") return openConfig(id, { raise: false });
+  if (m.act === "close") { try { fs.unlinkSync(CONF); } catch {} confSpace = null; return; }
+  if (!id || !config().spaces?.[id]) return;
+  if (m.act === "save") {
+    saveSpace(id, (sp) => {
+      if (typeof m.enabled === "boolean") sp.enabled = m.enabled;
+      const color = L.colorOf(m.background);
+      if (color) sp.background = color;
+      if (Number.isFinite(m.opacity)) sp.opacity = Math.min(1, Math.max(0.1, m.opacity));
+      sp.states = sp.states || {};
+      for (const [name, st] of Object.entries(m.states || {})) {
+        if (!STATE_NAME.test(name) || !st || typeof st !== "object") continue;
+        const cur = { ...(sp.states[name] || {}) };
+        if (typeof st.describe === "string") cur.describe = st.describe.slice(0, 200);
+        if (typeof st.popup === "boolean") cur.popup = st.popup;
+        if (typeof st.lines === "string") {
+          const lines = st.lines.split("\n").map((l) => l.trim()).filter(Boolean).slice(0, 20).map((l) => l.slice(0, 200));
+          if (lines.length) cur.lines = lines; else delete cur.lines;
+        }
+        if (cur.anim && typeof cur.anim === "object") {
+          if (Number.isFinite(st.frames) && st.frames >= 1) cur.anim.frames = Math.floor(st.frames);
+          if (Number.isFinite(st.fps) && st.fps > 0) cur.anim.fps = st.fps;
+        }
+        sp.states[name] = cur;
+      }
+      for (const name of Array.isArray(m.remove) ? m.remove : []) delete sp.states[name];
+    });
+    log("config saved", id);
+    await settingsChanged(id);
+  } else if (m.act === "file" && UPLOAD[m.kind] && STATE_NAME.test(m.state || "")) {
+    const ext = path.extname(String(m.name || "")).toLowerCase();
+    const hit = /^data:[^;,]*;base64,(.*)$/s.exec(String(m.data || ""));
+    if (!UPLOAD[m.kind].includes(ext) || !hit) { log("upload refused:", m.kind, m.name); return; }
+    const buf = Buffer.from(hit[1], "base64");
+    if (buf.length > MAX_FILE) { log("upload too big (>4 MB):", m.name); return; }
+    const file = `${m.kind}-${m.state}${ext}`;
+    fs.mkdirSync(spaceDir(id), { recursive: true });
+    fs.writeFileSync(path.join(spaceDir(id), file), buf);
+    saveSpace(id, (sp) => {
+      sp.states = sp.states || {};
+      const cur = { ...(sp.states[m.state] || {}) };
+      if (m.kind === "anim") {
+        const old = cur.anim && typeof cur.anim === "object" ? cur.anim : {};
+        cur.anim = { file, frames: Number.isFinite(m.frames) && m.frames >= 1 ? Math.floor(m.frames) : old.frames || 1, fps: Number.isFinite(m.fps) && m.fps > 0 ? m.fps : old.fps || 12 };
+      } else cur.voice = [file];
+      sp.states[m.state] = cur;
+    });
+    log("upload", id, file, buf.length);
+    await settingsChanged(id);
+  } else if (m.act === "unset" && UPLOAD[m.kind] && STATE_NAME.test(m.state || "")) {
+    saveSpace(id, (sp) => { if (sp.states?.[m.state]) delete sp.states[m.state][m.kind]; });
+    await settingsChanged(id);
+  } else if (m.act === "preview" && STATE_NAME.test(m.state || "")) {
+    const sp = config().spaces[id];
+    await show({ address: PREVIEW, name: sp.name || id, _space: id }, "preview", m.state);
+  }
+}
+
 // ---------------------------------------------------------------- watching herdr-core
-let prev = null, busy = false, again = false;
+let busy = false, again = false;
 async function refresh() {
   if (busy) { again = true; return; }
   busy = true;
@@ -162,18 +406,23 @@ async function refresh() {
     if (!r.ok) { log("hc ls failed:", r.stderr.trim()); return; }
     let list; try { list = JSON.parse(r.stdout); } catch { return; }
     if (!Array.isArray(list)) list = list.terminals || [];
+    const spaces = config().spaces || {};
+    list = list.filter((t) => (t._space = L.spaceOf(t, spaces, WIN)));   // only Spaces with Chan on
     const { next, changes } = L.diffStatus(prev, list);
     prev = next;
+    for (const t of list) terms.set(t.address, t);
     for (const c of changes) {
+      overrides.delete(c.address);                           // herdr-core moved on: the agent's own state is over
       if (L.isFinish(c)) {
         if (!queue.includes(c.address)) queue.push(c.address);
-        await show(c.terminal);
       } else if (L.isSeen(c)) {
         const i = queue.indexOf(c.address);
         if (i >= 0) queue.splice(i, 1);
-        if (shown === c.address) dismiss();             // you went and looked: no need to wave any more
+        if (shown === c.address) dismiss();                  // you went and looked: no need to wave any more
       }
     }
+    if (shown && !previewing && !next.has(shown)) dismiss();  // its Space was turned off, or it is gone
+    await evaluate();
   } finally {
     busy = false;
     if (again) { again = false; setTimeout(refresh, 200); }
@@ -190,36 +439,114 @@ function follow() {                                          // hc events: any c
 async function main() {
   fs.mkdirSync(D, { recursive: true });
   fs.writeFileSync(path.join(D, "watch.pid"), String(process.pid));
-  try { evOffset = fs.statSync(EVENTS).size; } catch {}
+  for (const f of [EVENTS, CONF_EVENTS]) { try { evOffset[f] = fs.statSync(f).size; } catch {} }
   log("k-chan watching", HOME);
   await refresh();                                           // seeds: what is already done stays quiet
   follow();
   setInterval(refresh, POLL);
-  setInterval(async () => { for (const e of readEvents()) await onEvent(e); }, 400);
+  let ticking = false;
+  setInterval(async () => {
+    if (ticking) return;
+    ticking = true;
+    try {
+      for (const e of readEvents(EVENTS)) await onEvent(e);
+      for (const e of readEvents(CONF_EVENTS)) await onConfigEvent(e);
+      const ttl = ttlOf(config()), now = Date.now();
+      const expired = [...overrides.values()].some((o) => now - o.t >= ttl);
+      const req = readRequests();
+      for (const u of req.ui) {
+        if (u.ui === "config") await openConfig(u.space || null);
+        else if (u.ui === "refresh") { await refresh(); await openConfig(confSpace, { raise: false }); }
+      }
+      if (req.changed || expired) await evaluate();
+    } finally { ticking = false; }
+  }, 400);
 }
 
 // ---------------------------------------------------------------- commands
-const [cmd, ...rest] = process.argv.slice(2);
+function opts(args) {
+  const o = { _: [] };
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (a === "--clear") o.clear = true;
+    else if (["--line", "--terminal", "--space", "--name", "--path"].includes(a)) o[a.slice(2)] = args[++i];
+    else o._.push(a);
+  }
+  return o;
+}
+
+const [cmd, ...rest] = ARGV;
 const PID = path.join(D, "watch.pid");
-if (cmd === "run") {
-  await main();
-} else if (cmd === "start") {
-  const pid = Number(readJSON(PID));
-  if (pid && alive(pid)) { console.log("running"); process.exit(0); }
+const watching = () => { const pid = Number(readJSON(PID)); return pid && alive(pid) ? pid : 0; };
+function startBg() {                                         // the watcher in the background; false when one runs already
+  if (watching()) return false;
   fs.mkdirSync(D, { recursive: true });
   const out = fs.openSync(path.join(D, "watch.log"), "a");
   const child = spawn(process.execPath, [fileURLToPath(import.meta.url), "run"], { env: ENV, detached: true, stdio: ["ignore", out, out], windowsHide: true });
   child.unref();
-  console.log("started");
+  return true;
+}
+const ask = (req) => writeJSON(path.join(REQ, `_ui-${Date.now()}-${process.pid}.json`), req);
+/** The look for the Space the current folder is in (what `states` / `state` check against). */
+const hereLook = () => { const cfg = config(); return lookOf(cfg, L.spaceAt(process.cwd(), cfg.spaces, WIN)); };
+
+if (cmd === "run") {
+  await main();
+} else if (cmd === "start") {
+  console.log(startBg() ? "started" : "running");
+} else if (cmd === "enable" || cmd === "disable") {
+  const o = opts(rest);
+  if (!o.space) { console.error(`usage: watch.mjs ${cmd} --space ID [--name NAME] [--path FOLDER]`); process.exit(2); }
+  const cfg = config();
+  cfg.spaces = cfg.spaces || {};
+  const cur = cfg.spaces[o.space] || {};
+  cfg.spaces[o.space] = { ...cur, ...(o.name ? { name: o.name } : {}), ...(o.path ? { path: o.path } : {}), enabled: cmd === "enable" };
+  writeJSON(path.join(D, "config.json"), cfg);
+  ask({ ui: "refresh" });
+  const started = cmd === "enable" && startBg();
+  console.log(`k-chan ${cmd}d for ${cfg.spaces[o.space].name || o.space}${started ? " (watcher started)" : ""}`);
+} else if (cmd === "config") {
+  const o = opts(rest);
+  if (o.space && (o.name || o.path)) {                       // known to k-chan from now on, even while off
+    const cfg = config();
+    cfg.spaces = cfg.spaces || {};
+    const cur = cfg.spaces[o.space] || { enabled: false };
+    cfg.spaces[o.space] = { ...cur, ...(o.name ? { name: o.name } : {}), ...(o.path ? { path: o.path } : {}) };
+    writeJSON(path.join(D, "config.json"), cfg);
+  }
+  ask({ ui: "config", space: o.space || null });
+  startBg();
+  console.log("k-chan: config window asked for");
+} else if (cmd === "spaces") {
+  console.log(JSON.stringify(config().spaces || {}));
 } else if (cmd === "stop") {
-  const pid = Number(readJSON(PID));
-  if (pid && alive(pid)) { process.kill(pid); console.log("stopped"); } else console.log("not running");
+  const pid = watching();
+  if (pid) { process.kill(pid); console.log("stopped"); } else console.log("not running");
   try { fs.unlinkSync(PID); } catch {}
 } else if (cmd === "show") {
   const name = rest[0] || "my-app";
-  await show({ address: rest[1] || "t0", name });
+  await show({ address: rest[1] || "t0", name }, "working", "done");
   console.log("shown");
+} else if (cmd === "states") {
+  const { def } = hereLook();
+  for (const [k, v] of Object.entries(L.statesOf(def))) {
+    console.log(`${k}${v.builtin ? " (herdr)" : ""}${v.popup ? " [pops up]" : ""} — ${v.describe || ""}`);
+  }
+} else if (cmd === "state") {
+  const o = opts(rest);
+  const terminal = o.terminal || process.env.HC_TERMINAL_ID;
+  if (!terminal) { console.error("k-chan: which terminal? Run this inside a herdr-core terminal, or add --terminal T"); process.exit(2); }
+  const name = o._[0];
+  if (!o.clear) {
+    if (!name) { console.error("usage: watch.mjs state NAME [--line TEXT] | state --clear"); process.exit(2); }
+    const { def } = hereLook();
+    const c = L.checkState(def, name);
+    if (!c.ok) { console.error(`k-chan: this character has no state "${name}". It has: ${c.names.join(", ")}`); process.exit(1); }
+  }
+  writeJSON(path.join(REQ, safeName(terminal) + ".json"), o.clear ? { terminal, clear: true } : { terminal, state: name, line: o.line || null });
+  console.log(`k-chan: ${terminal} → ${o.clear ? "(follows herdr-core again)" : name}${watching() ? "" : "  (the watcher is not running; it takes effect once it starts)"}`);
 } else {
-  console.error("usage: watch.mjs start|run|stop|show [NAME [ADDRESS]]");
+  console.error("usage: watch.mjs start|run|stop|show [NAME [ADDRESS]]|states|state NAME [--line TEXT] [--terminal T]|state --clear\n" +
+    "       watch.mjs enable|disable --space ID [--name NAME] [--path FOLDER]|config [--space ID [--name NAME] [--path FOLDER]]|spaces");
   process.exit(2);
 }

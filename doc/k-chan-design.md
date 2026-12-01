@@ -2940,3 +2940,103 @@
 3. 占位模型從哪來:模型不進 repo、你用 VRoid 做一個;或找授權明確可再散布的樣本
 4. mod 名字(暫名 `k-chan`)
 5. 視窗能不能拉大小(第 2 節)
+
+## 7. 狀態機(像 Unity Animator)— 草稿,待 Kirin 看
+
+Kirin 2026-11-30:「add status mapping like unity animator, can add custom status, so do we create skills tell agent can use this status」
+
+### 三層
+
+```mermaid
+flowchart LR
+  H["herdr 狀態<br/>idle / working / blocked / done"] -->|map| S["角色狀態<br/>(角色包自己定,可自訂)"]
+  A["agent 自己喊<br/>k-chan state testing"] -->|蓋過 herdr 狀態| S
+  S -->|transitions| P["播:表情 + 姿勢 + 台詞 + 語音"]
+```
+
+1. **herdr 狀態**:core 給的 4 種,固定。
+2. **角色狀態**:角色包裡的 `states`,名字隨便取(內建 4 個 + 自訂,例如 `testing`、`thinking`、`error`、`celebrate`)。`map` 決定 herdr 狀態對到哪個角色狀態,沒寫就同名。
+3. **transitions**:從 A 到 B 時先播一段「過場」再停在 B,像 Animator 的轉場 + Exit Time。`from` 可寫 `*`(Any State)。
+
+### 例子
+
+```mermaid
+stateDiagram-v2
+  idle --> working
+  working --> testing: agent 喊 testing
+  testing --> working: 10 分鐘沒更新 / herdr 狀態變了
+  working --> cheer: 轉場
+  cheer --> done: 播完 3 秒
+  testing --> cheer: 轉場
+  working --> blocked
+  blocked --> working
+```
+
+### `character.json` 多出來的欄位(schema v2)
+
+```jsonc
+{
+  "map": { "idle": "idle", "working": "working", "blocked": "blocked", "done": "done" },
+  "states": {
+    "idle":    { "expression": { "relaxed": 0.6 }, "pose": "idle" },
+    "testing": { "expression": { "neutral": 1 }, "pose": "think", "lines": ["{name} 在跑測試…"],
+                 "popup": false, "describe": "正在跑測試" },        // describe 給 agent 看,知道什麼時候用
+    "cheer":   { "expression": { "happy": 1 }, "pose": "cheer", "voice": ["voice/yay.ogg"], "popup": true },
+    "done":    { "expression": { "happy": 0.6 }, "pose": "wave", "lines": ["{name} 做完了~"], "popup": true }
+  },
+  "transitions": [
+    { "from": "*", "to": "done", "via": "cheer", "exitAfter": 3 }
+  ]
+}
+```
+
+- `popup`:進這個狀態時要不要跳出視窗(第一版只有 done 會跳;之後每個狀態自己決定)
+- `describe`:一句話說這個狀態是什麼,`k-chan states` 列給 agent 看
+- 自訂狀態沒有 `lines` 就沿用預設;角色包沒有這個狀態 → 退回 herdr 狀態
+
+### agent 怎麼用:指令 + skill
+
+```
+k-chan state testing                 # 我現在在跑測試(自動抓自己是哪個 terminal:HC_TERMINAL_ID)
+k-chan state error --line "建置壞了"  # 換一句自己的台詞
+k-chan state --clear                 # 回到跟著 herdr 狀態
+k-chan states                        # 列出這個角色有哪些狀態 + describe
+```
+
+- 自訂狀態會被蓋掉的時機:herdr 狀態變了、或 10 分鐘沒更新(避免 agent 忘了清,一直卡在 testing)
+- **skill**:做一個 Claude Code plugin `k-chan`(跟 k-chat 一樣放 `k-chan/tools/k-chan/`,從這個 repo 的 marketplace 裝),內容:有哪些狀態(叫 agent 先跑 `k-chan states`)、什麼時候喊(開始跑測試、等使用者、壞掉)、不要喊太頻繁
+- 其他 agent(Codex、Gemini)沒有 skill → 在 AGENTS.md 放同一段說明
+
+### 2D 動畫格式(已定,Kirin 2026-11-30)
+
+- **WebP 逐格圖**(一張圖排滿每格,`anim: { file, frames, frameWidth, frameHeight, fps, loop }`);只給檔名 = 會自己動的 WebP
+- 不用 mp4:back 的 GStreamer 沒有 H.264 解碼器(webview 播不了),也不能透明;WebM VP9 播得了但這台解不了透明
+- 角色包可以用 VRM 或 2D 動畫二選一;先做 2D
+
+### 已實作(2026-11-30)
+
+`map` / 自訂 `states` / `transitions` / `popup` / `anim`、`watch.mjs states|state`、Claude Code plugin `k-chan`(skill)。測試 `tests/k-chan.test.js`;測試環境驗過:自訂狀態跳出、同窗換動畫、done 前播過場。
+
+### 待決定(第 7 節)
+
+1. ~~自訂狀態只能用定義過的,還是任何名字~~ → **只能喊角色包有定義的**(Kirin 2026-11-30);`k-chan state` 遇到沒定義的名字就回錯並列出可用的
+2. 現在只有 done 會跳出來;要不要改成角色**一直在桌面**、跟著聚焦的 terminal 換狀態(第 4 節互動 1、2)?
+3. 一隻角色共用時,很多 agent 同時喊,顯示誰的?(建議:最近喊的 + 「還有 N 個」)
+
+## 8. 每個 Space 自己開、自己設(Kirin 2026-12-01,已實作)
+
+> 現在預設是把 chan 關閉,要在每個 SPACE right click menu 把它打開,so 是 by 每個 space to config。menu:Chan — enable / disable、chan config。config 設定有:background color / 透明度;status:動作 and 聲音(可新增)。config 在角色上也可以按右鍵叫出。
+
+```mermaid
+flowchart LR
+  M["k-spaces Space 右鍵<br/>Enable / Disable Chan<br/>Chan config…"] -->|"exec node watch.mjs --home … enable / config"| W["watch.mjs(背景)"]
+  C["角色右鍵"] -->|float.send config| W
+  W -->|"config.json spaces.&lt;id&gt;"| F[("App home<br/>data/k-chan")]
+  W -->|k-chan-config 視窗| P["config.html<br/>背景 / 透明度 / 狀態"]
+  P -->|"save / file / preview"| W
+```
+
+- 預設關:只看「資料夾在已開啟 Space 資料夾底下」的 terminal(最深的那個 Space;沒有資料夾就比 `where` 的 Space 名)
+- 設定存 `config.json` 的 `spaces.<space id>`:`enabled`、`background`、`opacity`、`states`(疊在角色包上面,一個欄位一個欄位蓋);上傳的檔放 `data/k-chan/spaces/<id>/`
+- 遠端機器的 Space 不給選項(監看程式只在本機跑)
+- Herdr 選單沒有子選單,所以是兩個項目:「Enable / Disable Chan」「Chan config…」

@@ -1,0 +1,39 @@
+---
+name: k-chan
+description: 在 herdr-core terminal 裡工作時,讓桌面角色 k-chan 顯示你現在在做什麼。開始一段要跑一陣子的事(跑測試、建置、部署)、遇到需要使用者來看的錯誤、那段事結束要回到平常、或使用者提到 k-chan / agent 醬 / 角色狀態時用。只能用角色包定義的狀態,先列再挑。
+---
+
+# k-chan:告訴桌面角色你在做什麼
+
+k-chan 是桌面上的一隻角色(herdr-essentials 的 `k-chan`),跟著 herdr-core 的 agent 狀態動:
+`idle` / `working` / `blocked` / `done` 是 herdr-core 自動給的,**你不用喊**。
+你能做的是把自己的 terminal 切到角色包**自己定義的狀態**(例如 `testing`、`error`),讓角色換動畫和台詞;
+有些狀態會讓角色跳出來找使用者(`states` 列表裡標 `[pops up]` 的)。
+
+```bash
+node ${CLAUDE_PLUGIN_ROOT}/watch.mjs states                         # 這隻角色有哪些狀態
+node ${CLAUDE_PLUGIN_ROOT}/watch.mjs state <名字> [--line "一句話"]  # 切過去
+node ${CLAUDE_PLUGIN_ROOT}/watch.mjs state --clear                  # 回到跟著 herdr-core
+```
+
+使用者要先在 Herdr 側欄對這個 Space 按右鍵 → Enable Chan,角色才會理這個 Space 的 terminal;沒開也可以喊(指令照常成功),只是畫面上不會有反應。
+`states` 列的是**你目前資料夾所在那個 Space** 的狀態(Space 可以自己加狀態,在 Chan config… 裡設)。
+
+## 步驟
+
+1. **先跑 `states`**,只從列出來的挑(標 `(herdr)` 的四個不要自己喊)。每個角色不一樣,不要猜名字;
+   沒定義的名字會回錯(exit 1)並列出可用的。
+2. 照每個狀態的說明(`—` 後面那句)判斷什麼時候用。常見:
+   - 開始跑測試 / 建置 / 部署這種要等的事 → 對應的狀態(例如 `testing`)
+   - 卡在需要使用者處理的錯誤 → 會跳出來的狀態(例如 `error`),`--line` 用一句話說哪裡壞
+   - 那段事做完、要回到平常 → `state --clear`
+3. 不用自己清 `done` 前的狀態:herdr-core 的狀態一變(例如你回完話變成 done),你喊的狀態就自動結束;
+   10 分鐘沒再喊也會自動結束。
+
+## 規矩
+
+- **不要喊太頻繁**:一段事開始喊一次、結束清一次。不要每個指令都喊。
+- `--line` 會顯示在使用者桌面(可能在分享螢幕):一句短話,**不要放密鑰、token、完整路徑、客戶資料**。
+- 會跳出來的狀態會打斷使用者:真的需要人看才用。
+- 環境裡沒有 `HC_TERMINAL_ID`(不在 herdr-core terminal 裡)→ 指令會回錯(exit 2),這時不用 k-chan,照常工作。
+- 監看程式沒在跑也沒關係:指令會照常記下,並提醒「watcher is not running」;不用替使用者啟動它。

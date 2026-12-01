@@ -1,9 +1,24 @@
 // k-status (herdr-essentials): the shipped workspace-status (the bar under the terminals), plus the
 // buttons that used to sit right of the tabs: Files, Changes. That leaves the tab bar to the tabs.
 // Attach and Paste shot are k-attach, a block of its own at the right end of the bar.
+// The branch opens its GitHub page; next to it, the repo's open PR count opens its pull requests
+// (github.js: remote → owner/repo, gh or the anonymous API, cached).
 import { View, div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { spaces, agents, theme, run, window, keys, shared, layout } from "herdr";
+import { spaces, agents, theme, run, window, keys, shared, layout, exec } from "herdr";
+import { parseRemote, pickRemote, branchUrl, pullsUrl, openPulls, Cache } from "./github.js";
+
+// A space's remote rarely changes: look again each minute. PR counts: every 5 minutes per repo.
+const remotes = new Cache(60 * 1000), pulls = new Cache(5 * 60 * 1000);
+
+// Asked on the space's machine, like k-spaces reads its git.
+async function githubOf(folder, on) {
+  const names = await exec("git", ["remote"], { cwd: folder, on, timeout: 10000 });
+  const name = names.code === 0 ? pickRemote(names.stdout) : null;
+  if (!name) return null;
+  const url = await exec("git", ["remote", "get-url", name], { cwd: folder, on, timeout: 10000 });
+  return url.code === 0 ? parseRemote(url.stdout) : null;
+}
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -26,9 +41,18 @@ export default class WorkspaceStatus extends View {
     return key ? `${key}  commands` : "commands";
   }
 
-  render() {
+  render(cx) {
     const t = theme();
     const space = spaces().find(s => s.active);
+    // k-status: the space's GitHub repo and its open PRs, filled in when the answers come.
+    const where = space?.folder ? JSON.stringify([space.machine ?? null, space.folder]) : null;
+    const wait = (p) => p && cx.spawn(async cx => { await p; cx.notify(); });
+    if (where) wait(remotes.ensure(where, () => githubOf(space.folder, space.machine ?? null)));
+    const gh = where ? remotes.get(where) : null, repoKey = gh ? `${gh.owner}/${gh.repo}` : null;
+    if (repoKey) wait(pulls.ensure(repoKey, () => openPulls(gh, { exec, fetch })));
+    const prs = repoKey ? pulls.get(repoKey) : null;
+    const link = (id, el, url) => el.id(id).cursor_pointer().rounded(4).hover(s => s.text_color(t.foreground))
+      .tooltip(url).on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation(); cx.open_url(url); });
     const list = agents();
     const needs = list.filter(a => a.status === "blocked").length;
     const label = (icon, text) => h_flex().gap(6).items_center().child(svg(`mods/workspace-chrome/${icon}.svg`).size(13)).child(text);
@@ -49,7 +73,9 @@ export default class WorkspaceStatus extends View {
     };
     return h_flex().size_full().px(14).gap(16).items_center().bg(t.chrome).border_t(1).border_color(t.border).text_size(11.8).text_color(t.muted)
       .child(label(space?.machine ? "server" : "monitor", space?.machine ?? "This computer"))
-      .when(Boolean(space?.branch), el => el.child(label("branch", space.branch)))
+      .when(Boolean(space?.branch), el => el.child(gh ? link("status-branch", label("branch", space.branch), branchUrl(gh, space.branch)) : label("branch", space.branch)))
+      .when(typeof prs === "number", el => el.child(link("status-prs", h_flex().gap(5).items_center().child(svg("mods/k-status/pull-request.svg").size(13))
+        .child(`${prs} ${prs === 1 ? "PR" : "PRs"}`), pullsUrl(gh))))
       .child(h_flex().gap(6).items_center().child(div().size(6).rounded(3).bg(t.dim)).child(`${list.length} ${list.length === 1 ? "agent" : "agents"}`)
         .when(needs > 0, el => el.child(div().text_color(t.blocked).child(`· ${needs} ${needs === 1 ? "needs" : "need"} you`))))
       .child(div().flex_1())

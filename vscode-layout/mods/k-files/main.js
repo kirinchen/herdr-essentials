@@ -1,9 +1,13 @@
 // k-files (herdr-essentials): the shipped files browser, plus Markdown files shown rendered
 // (headings, lists, tables, links) with a Source / Preview switch in the header.
-// A lazy file browser for the focused pane's folder, with bounded read-only previews.
+// Files on this computer can be edited (Markdown in Source) and saved with Ctrl+S; a file changed
+// on disk since it was opened is never overwritten without asking. Leaving a file with unsaved
+// changes saves it (edit.js); if that can't be done the draft is kept and shown when it's reopened.
+// A lazy file browser for the focused pane's folder, with bounded previews.
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, Editor, EditorState, TextView } from "gpui-base";
-import { spaces, panes, focused, exec, readTextFile, watchFolder, theme, settings, window } from "herdr";
+import { spaces, panes, focused, exec, readTextFile, writeTextFile, watchFolder, theme, settings, window, notify } from "herdr";
+import { eolOf, withEol, saveText, readOnlyReason, iconColor } from "./edit.js";
 
 function location() {
   const space = spaces().find(s => s.active), f = focused();
@@ -45,6 +49,8 @@ async function directory(path, on) {
 export default class Files extends View {
   init(_props, cx) {
     this.saved = new Map();
+    this.drafts = new Map(); // full path → { value, disk, conflict? }: unsaved edits that couldn't be saved on leaving
+    this.mdVersion = 0;
     this.entries = new Map(); this.folders = new Set(); this.pending = new Set(); this.marks = {};
     this.refresh(cx);
     cx.timer.every(10000, cx => this.refresh(cx));
@@ -131,25 +137,100 @@ export default class Files extends View {
     cx.notify();
   }
 
+  // The open file as it stands: enough to save it after it's closed.
+  snapshot() {
+    if (!this.code || !this.edit) return null;
+    return { ...this.edit, value: this.code.value() };
+  }
+
+  // Leaving a file: unsaved changes are saved; a conflict or error keeps them as a draft.
+  leave() {
+    const snap = this.snapshot();
+    if (!snap || snap.value === snap.clean) return;
+    this.drafts.set(snap.full, { value: snap.value, disk: snap.disk, conflict: null });
+    saveText(snap.full, withEol(snap.value, snap.eol), snap.disk, { read: (p) => readTextFile(p), write: writeTextFile }).then(r => {
+      if (this.drafts.get(snap.full)?.value !== snap.value) return; // reopened and changed since
+      if (r.ok) { this.drafts.delete(snap.full); return; }
+      if (r.conflict) this.drafts.get(snap.full).conflict = { disk: r.disk };
+      notify({ title: "Unsaved changes kept", body: `${snap.name}: ${r.conflict ? "the file changed on disk" : r.error}. Open it again to save.`, level: "warning", timeout: 8000 });
+    });
+  }
+
   show(path, cx) {
+    this.leave();
     this.code?.release(); this.code = null; this.file = path; this.fileError = null; this.markdown = null;
+    this.edit = null; this.dirty = false; this.conflict = null; this.saveError = null; this.saving = false;
     if (!path || !cx) return;
     const context = this.context, root = this.root, on = this.on;
     cx.spawn(async cx => {
       try {
-        const text = await readTextFile(`${root}/${path}`, { on });
+        const full = `${root}/${path}`;
+        const text = await readTextFile(full, { on });
         if (this.file !== path || !this.current(context)) return;
         if (text === null) { this.fileError = "This file is no longer available"; return; }
         if (text.includes("\0")) { this.fileError = "Binary file · no text preview"; return; }
         const t = theme(), ext = path.includes(".") ? path.split(".").pop() : "txt";
-        if (isMarkdown(path)) this.markdown = text.length > 400000 ? text.slice(0, 400000) + "\n\n… (file truncated)" : text;
-        this.code = EditorState.new({ language: LANG[ext] ?? ext, readonly: true,
-          value: text.length > 400000 ? text.slice(0, 400000) + "\n… (file truncated)" : text,
+        const truncated = text.length > 400000, lock = readOnlyReason({ on, truncated });
+        const draft = lock ? null : this.drafts.get(full);
+        const shown = truncated ? text.slice(0, 400000) + "\n… (file truncated)" : draft?.value ?? text;
+        if (isMarkdown(path)) this.markdown = truncated ? text.slice(0, 400000) + "\n\n… (file truncated)" : shown;
+        this.code = EditorState.new({ language: LANG[ext] ?? ext, readonly: Boolean(lock),
+          value: shown,
           font_family: settings().font_family, font_size: 12,
           syntax: { keyword: t.ansi5, string: t.ansi2, comment: t.dim, function: t.ansi4, type: t.ansi3, number: t.ansi1, constant: t.ansi6 } });
+        this.lock = lock;
+        if (!lock) {
+          // `clean`: the editor's own text of what's on disk (it may turn \r\n into \n).
+          const clean = draft ? text.replace(/\r\n/g, "\n") : this.code.value();
+          this.edit = { full, name: path.split("/").pop(), disk: draft ? draft.disk : text, clean, eol: eolOf(text) };
+          if (draft) {
+            this.drafts.delete(full);
+            this.conflict = draft.conflict ?? (draft.disk !== text ? { disk: text } : null);
+            this.dirty = true;
+          }
+          const code = this.code;
+          code.on("change", (_e, cx) => {
+            if (this.code !== code) return;
+            const dirty = code.value() !== this.edit.clean;
+            if (dirty !== this.dirty) { this.dirty = dirty; cx.notify(); }
+          });
+        }
       } catch { if (this.file === path && this.current(context)) this.fileError = "Cannot preview this file (binary, too large, or unreadable)"; }
       finally { cx.notify(); }
     });
+  }
+
+  // Ctrl+S. `force`: the person chose Overwrite after a conflict.
+  save(cx, force = false) {
+    const snap = this.snapshot();
+    if (!snap || this.saving || (!force && snap.value === snap.clean && !this.conflict)) return;
+    const code = this.code, expected = force ? this.conflict?.disk ?? null : snap.disk;
+    const text = withEol(snap.value, snap.eol);
+    this.saving = true; this.saveError = null; cx.notify();
+    cx.spawn(async cx => {
+      const r = await saveText(snap.full, text, expected, { read: (p) => readTextFile(p), write: writeTextFile });
+      if (this.code !== code) return;
+      this.saving = false;
+      if (r.ok) {
+        this.edit.disk = text; this.edit.clean = snap.value; this.conflict = null;
+        this.dirty = code.value() !== snap.value;
+        if (this.markdown != null) { this.markdown = snap.value; this.mdVersion++; }
+      } else if (r.conflict) this.conflict = { disk: r.disk };
+      else this.saveError = r.error;
+      cx.notify();
+    });
+  }
+
+  // After a conflict: take what's on disk now, dropping the edits.
+  reload(cx) {
+    const disk = this.conflict?.disk;
+    if (!this.code || !this.edit) return;
+    if (disk == null) { this.conflict = null; cx.notify(); return; }
+    this.code.set_value(disk);
+    this.edit.disk = disk; this.edit.eol = eolOf(disk); this.edit.clean = this.code.value();
+    this.conflict = null; this.dirty = false; this.saveError = null;
+    if (this.markdown != null) { this.markdown = this.edit.clean; this.mdVersion++; }
+    cx.notify();
   }
 
   rows(prefix, depth, out, t) {
@@ -160,7 +241,7 @@ export default class Files extends View {
       out.push(h_flex().id(`file-${path}`).h(28).flex_none().pl(8 + depth * 18).pr(8).gap(7).items_center().rounded(7).cursor_pointer().hover(s => s.bg(t.hover))
         .on_click((_e, cx) => entry.dir ? this.toggle(path, cx) : this.show(path, cx))
         .child(entry.dir ? svg(`mods/k-files/chevron-${open ? "down" : "right"}.svg`).size(12).flex_none().text_color(t.dim) : div().w(12).flex_none())
-        .child(svg(`mods/k-files/${entry.dir ? "folder" : "file"}.svg`).size(14).flex_none().text_color(t.muted))
+        .child(svg(`mods/k-files/${entry.dir ? "folder" : "file"}.svg`).size(14).flex_none().text_color(entry.dir ? t.muted : t[iconColor(entry.name)] ?? t.muted))
         .child(div().flex_1().min_w(0).truncate().child(entry.name))
         .when(Boolean(mark), el => el.child(div().text_size(11).text_color(mark === "A" ? t.ansi2 : mark === "D" || mark === "U" ? t.ansi1 : t.blocked).child(mark))));
       if (entry.dir && open) this.rows(path, depth + 1, out, t);
@@ -171,23 +252,46 @@ export default class Files extends View {
   render(cx) {
     if (key() !== this.context?.key) this.refresh(cx);
     const t = theme();
+    const chip = (id, text, onClick, color, bg) => div().id(id).flex_none().px(7).h(22).flex().items_center().rounded(5)
+      .text_size(11.5).text_color(color ?? t.muted).bg(bg ?? t.raised ?? t.hover).cursor_pointer().hover(s => s.text_color(t.foreground))
+      .on_click(onClick).child(text);
+    const toggleMd = (_e, cx) => {
+      // Back to Preview shows the text as it is in the editor, saved or not.
+      if (this.source && this.code) { this.markdown = this.code.value(); this.mdVersion++; }
+      this.source = !this.source; cx.notify();
+    };
+    const c = this.conflict;
     return v_flex().id("files").size_full().min_h(0).rounded(10).overflow_hidden().bg(t.background).border_1().border_color(t.border).text_color(t.foreground).text_size(13)
+      // k-files: Ctrl+S (Cmd+S on macOS) saves the open file.
+      .on_key_down((e, cx) => {
+        const m = e.modifiers;
+        if (e.key === "s" && (m.control || (window()?.platform === "macos" && m.platform)) && !m.alt && !m.shift && this.edit) {
+          cx.stop_propagation(); this.save(cx);
+        }
+      })
       .child(h_flex().h(42).flex_none().px(14).gap(8).items_center().border_b(1).border_color(t.border)
         .when(Boolean(this.file), el => el.child(div().id("files-back").w(20).cursor_pointer().text_color(t.muted).on_click((_e, cx) => { this.show(null); cx.notify(); }).child("←")))
         .child(div().font_semibold().child("Files"))
-        .child(div().flex_1().min_w(0).truncate().text_right().text_size(12).text_color(t.dim).child(this.file ?? this.root?.split(/[\\/]/).pop() ?? ""))
+        .child(div().flex_1().min_w(0).truncate().text_right().text_size(12).text_color(this.dirty ? t.foreground : t.dim)
+          .child((this.dirty ? "● " : "") + (this.file ?? this.root?.split(/[\\/]/).pop() ?? "")))
+        .when(Boolean(this.file && this.code && this.lock), el => el.child(div().flex_none().text_size(11).text_color(t.dim).child(this.lock)))
+        // k-files: unsaved changes (Ctrl+S does the same).
+        .when(Boolean(this.dirty && !c), el => el.child(chip("files-save", this.saving ? "Saving…" : "Save", (_e, cx) => this.save(cx), t.foreground)))
         // k-files: Markdown opens rendered; this switches to the text and back.
-        .when(this.markdown !== null && this.markdown !== undefined && Boolean(this.code), el => el.child(div().id("files-md-mode").flex_none().px(7).h(22).flex().items_center().rounded(5)
-          .text_size(11.5).text_color(t.muted).bg(t.raised ?? t.hover).cursor_pointer().hover(s => s.text_color(t.foreground))
-          .on_click((_e, cx) => { this.source = !this.source; cx.notify(); })
-          .child(this.source ? "Preview" : "Source"))))
+        .when(this.markdown !== null && this.markdown !== undefined && Boolean(this.code), el => el.child(chip("files-md-mode", this.source ? "Preview" : "Source", toggleMd))))
+      // k-files: the file changed on disk since it was opened; nothing is overwritten unless asked.
+      .when(Boolean(this.file && c), el => el.child(h_flex().id("files-conflict").flex_none().px(14).py(6).gap(8).items_center().border_b(1).border_color(t.border).bg(t.raised ?? t.hover)
+        .child(div().flex_1().min_w(0).text_size(12).text_color(t.blocked).child(c?.disk == null ? "This file was deleted on disk. Your edits are not saved." : "This file changed on disk. Your edits are not saved."))
+        .when(c?.disk != null, el => el.child(chip("files-reload", "Reload (drop my edits)", (_e, cx) => this.reload(cx), null, t.background)))
+        .child(chip("files-overwrite", c?.disk == null ? "Save anyway" : "Overwrite", (_e, cx) => this.save(cx, true), null, t.background))))
+      .when(Boolean(this.file && this.saveError), el => el.child(div().flex_none().px(14).py(6).text_size(12).text_color(t.blocked).border_b(1).border_color(t.border).child(`Couldn't save: ${this.saveError}`)))
       .when(!this.file, el => el.child(v_flex().id("files-tree").flex_1().min_h(0).overflow_y_scrollbar().p(6).children(this.rows("", 0, [], t))
         .when(Boolean(this.error) || !this.entries.get("")?.length, el => el.child(div().p(8).text_size(12).text_color(t.dim).child(this.error || (this.loading ? "Loading files…" : this.root ? "No files" : "No folder"))))
         .when(this.limited, el => el.child(div().p(8).text_size(11).text_color(t.dim).child("File list limited to 500 entries per folder and 5,000 total")))))
       .when(Boolean(this.file), el => el.child(!this.code ? div().p(12).text_color(t.dim).child(this.fileError || "Loading file…")
         : this.markdown != null && !this.source
           ? div().id("files-md").flex_1().min_h(0).overflow_y_scrollbar().px(18).py(14).text_size(13.5).line_height(1.55)
-            .child(TextView.markdown(`files-md-${this.file}`, this.markdown).selectable(true))
+            .child(TextView.markdown(`files-md-${this.file}-${this.mdVersion}`, this.markdown).selectable(true))
           : Editor.new(this.code).flex_1().min_h(0)));
   }
 }

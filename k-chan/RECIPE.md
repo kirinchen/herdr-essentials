@@ -4,6 +4,15 @@ A character on your desktop that tells you when an agent is done, and shows what
 
 First version. Design and what comes next: `doc/k-chan-design.md`.
 
+## Turn it on per Space
+
+Off by default. In the Spaces sidebar (vscode-layout's `k-spaces`), right-click a Space:
+
+- **Enable Chan / Disable Chan** — watch this Space's agents (terminals whose folder is in the Space's folder). Enabling starts the watcher if it isn't running.
+- **Chan config…** — this Space's settings window: on/off, background color, opacity, and each state's animation (WebP / PNG / GIF; frames + fps for a one-row strip), voice (OGG / WAV / MP3 / M4A, up to 4 MB) and lines; add your own states, ▶ preview one in the character window. Files go to `<App home>/data/k-chan/spaces/<id>/`.
+
+Right-clicking the character opens the same window for its Space. Spaces on another machine get no items (the watcher runs on this computer). The menu runs `node <App home>/tools/k-chan/watch.mjs --home <App home> enable|disable|config --space <id> --name <name> --path <folder>`, so `node` has to be on the App's PATH.
+
 ## What you see
 
 - A borderless, always-on-top window, 260 × 340, bottom-right of the screen the first time, then wherever you last dragged it.
@@ -35,10 +44,12 @@ node <App home>/tools/k-chan/watch.mjs start     # background; stop / run (foreg
 
 ```json
 { "character": "<id>", "voice": { "volume": 0.8, "when": "all" },
-  "window": { "opacity": 0.85, "behindOpacity": 0.35, "hoverOpacity": 1 }, "overrideMinutes": 10 }
+  "window": { "opacity": 0.85, "behindOpacity": 0.35, "hoverOpacity": 1 }, "overrideMinutes": 10,
+  "spaces": { "<space id>": { "name": "my-app", "path": "/work/my-app", "enabled": true,
+              "background": "#fdf6ff", "opacity": 0.85, "states": { "testing": { "describe": "…", "anim": { "file": "anim-testing.webp", "frames": 6 } } } } } }
 ```
 
-The window is see-through (whole window, k-float `opacity`): faded at rest, fainter while you work in a window under it, solid under the mouse.
+`spaces` is written by the Space menu and the config window; a Space's `states` go over the character's, field by field. The window is see-through (whole window, k-float `opacity`; a Space's `opacity` wins): faded at rest, fainter while you work in a window under it, solid under the mouse.
 
 `<App home>/data/k-chan/characters/<id>/character.json` works like an animator:
 
@@ -76,6 +87,6 @@ The terminal is `$HC_TERMINAL_ID`. Claude Code: install the `k-chan` plugin from
 
 ## Watch out
 
-- Not a mod yet: nothing starts the watcher for you.
+- Not a mod of its own yet: the Space menu (k-spaces) starts the watcher when you enable a Space; after a reboot, opening the menu doesn't — run `start` or enable again.
 - With no character set, the character is a placeholder drawing. VRM (3D) is planned as the other choice next to 2D sprites.
 - Windows: written for it, not tried there.

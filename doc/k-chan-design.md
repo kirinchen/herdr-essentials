@@ -3022,3 +3022,21 @@ k-chan states                        # 列出這個角色有哪些狀態 + descr
 1. ~~自訂狀態只能用定義過的,還是任何名字~~ → **只能喊角色包有定義的**(Kirin 2026-11-30);`k-chan state` 遇到沒定義的名字就回錯並列出可用的
 2. 現在只有 done 會跳出來;要不要改成角色**一直在桌面**、跟著聚焦的 terminal 換狀態(第 4 節互動 1、2)?
 3. 一隻角色共用時,很多 agent 同時喊,顯示誰的?(建議:最近喊的 + 「還有 N 個」)
+
+## 8. 每個 Space 自己開、自己設(Kirin 2026-12-01,已實作)
+
+> 現在預設是把 chan 關閉,要在每個 SPACE right click menu 把它打開,so 是 by 每個 space to config。menu:Chan — enable / disable、chan config。config 設定有:background color / 透明度;status:動作 and 聲音(可新增)。config 在角色上也可以按右鍵叫出。
+
+```mermaid
+flowchart LR
+  M["k-spaces Space 右鍵<br/>Enable / Disable Chan<br/>Chan config…"] -->|"exec node watch.mjs --home … enable / config"| W["watch.mjs(背景)"]
+  C["角色右鍵"] -->|float.send config| W
+  W -->|"config.json spaces.&lt;id&gt;"| F[("App home<br/>data/k-chan")]
+  W -->|k-chan-config 視窗| P["config.html<br/>背景 / 透明度 / 狀態"]
+  P -->|"save / file / preview"| W
+```
+
+- 預設關:只看「資料夾在已開啟 Space 資料夾底下」的 terminal(最深的那個 Space;沒有資料夾就比 `where` 的 Space 名)
+- 設定存 `config.json` 的 `spaces.<space id>`:`enabled`、`background`、`opacity`、`states`(疊在角色包上面,一個欄位一個欄位蓋);上傳的檔放 `data/k-chan/spaces/<id>/`
+- 遠端機器的 Space 不給選項(監看程式只在本機跑)
+- Herdr 選單沒有子選單,所以是兩個項目:「Enable / Disable Chan」「Chan config…」

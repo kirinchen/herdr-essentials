@@ -146,9 +146,61 @@ export function animOf(state, character) {
   const n = (v) => Number.isFinite(v) && v > 0;
   if (n(spec.frames) && n(spec.frameWidth) && n(spec.frameHeight)) {
     Object.assign(out, { frames: Math.floor(spec.frames), frameWidth: spec.frameWidth, frameHeight: spec.frameHeight, fps: n(spec.fps) ? spec.fps : 12 });
+  } else if (n(spec.frames) && spec.frames > 1) {             // one row of equal frames: the page measures them
+    Object.assign(out, { frames: Math.floor(spec.frames), fps: n(spec.fps) ? spec.fps : 12 });
   }
   return out;
 }
+
+// ---------------------------------------------------------------- spaces
+// k-chan is off unless turned on for a Space (k-spaces' right-click menu → Enable Chan). config.json:
+//   "spaces": { "<space id>": { "name", "path", "enabled", "background", "opacity", "states": { … } } }
+// A terminal belongs to the enabled Space whose folder holds its cwd (the deepest one), else to
+// the one whose name starts its `where` ("<space> / <tab>").
+
+const norm = (p, win) => {
+  let s = String(p || "").replace(/\\/g, "/").replace(/\/+$/, "");
+  return win ? s.toLowerCase() : s;
+};
+
+/** The id of the enabled Space a terminal belongs to, or null (then k-chan leaves it alone). */
+export function spaceOf(t, spaces, win = false) {
+  let best = null, bestLen = -1;
+  const cwd = norm(t?.cwd || t?.foreground?.cwd, win);
+  for (const [id, s] of Object.entries(spaces || {})) {
+    if (!s?.enabled) continue;
+    const p = norm(s.path, win);
+    if (p && cwd && (cwd === p || cwd.startsWith(p + "/")) && p.length > bestLen) { best = id; bestLen = p.length; }
+  }
+  if (best) return best;
+  const where = String(t?.where || "").split(" / ")[0].trim();
+  for (const [id, s] of Object.entries(spaces || {})) if (s?.enabled && s.name && where && s.name === where) return id;
+  return null;
+}
+
+/** The id of the Space (enabled or not) whose folder holds `dir`, or null. */
+export function spaceAt(dir, spaces, win = false) {
+  return spaceOf({ cwd: dir }, Object.fromEntries(Object.entries(spaces || {}).map(([k, v]) => [k, { ...v, enabled: true }])), win);
+}
+
+/**
+ * The character a Space shows: its own `states` (set in the config window) over the character's,
+ * field by field. Each state remembers which folder its anim / voice files are in (`_dirs`).
+ */
+export function lookFor(character, charDir, space, spaceDir) {
+  const states = {};
+  for (const [k, v] of Object.entries(character?.states || {})) states[k] = { ...v, _dirs: { anim: charDir, voice: charDir } };
+  for (const [k, v] of Object.entries(space?.states || {})) {
+    if (!v || typeof v !== "object") continue;
+    const base = states[k] || { _dirs: { anim: charDir, voice: charDir } };
+    const own = Object.fromEntries(Object.entries(v).filter(([, x]) => x !== null && x !== undefined && x !== ""));
+    states[k] = { ...base, ...own, _dirs: { anim: own.anim ? spaceDir : base._dirs.anim, voice: own.voice ? spaceDir : base._dirs.voice } };
+  }
+  return { ...(character || {}), states };
+}
+
+/** A safe CSS color from config (#rgb, #rrggbb, #rrggbbaa), else null. */
+export const colorOf = (c) => (typeof c === "string" && /^#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(c) ? c : null);
 
 export const DEFAULT_OPACITY = { opacity: 0.85, behindOpacity: 0.35, hoverOpacity: 1 };
 

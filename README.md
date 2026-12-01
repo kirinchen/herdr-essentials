@@ -11,7 +11,7 @@
 | `k-pick/` | 給 agent 指位置(像 DevPick) |
 | `k-chat/` | 多 agent 討論群與一般對話,含主持程式 `tools/k-chat` |
 | `k-float/` | 桌面浮動視窗 SDK(含輔助程式 `tools/k-float`,Rust)與便利貼 k-note |
-| `k-chan/` | agent 醬:agent 做完時,桌面跳出一個角色跟你招手、說一句話(監看程式 `tools/k-chan`,要 k-float)。角色包像 Unity Animator:herdr 狀態對到角色狀態、可自訂狀態與過場,動畫用 WebP 逐格圖;agent 用 `watch.mjs state <名字>` 喊自己在做什麼(Claude Code plugin `k-chan` 的 skill 教它怎麼用)。見 `k-chan/RECIPE.md` |
+| `k-chan/` | agent 醬:agent 做完時,桌面跳出一個角色跟你招手、說一句話(監看程式 `tools/k-chan`,要 k-float)。角色包像 Unity Animator:herdr 狀態對到角色狀態、可自訂狀態與過場,動畫用 WebP 逐格圖;agent 用 `watch.mjs state <名字>` 喊自己在做什麼(Claude Code plugin `k-chan` 的 skill 教它怎麼用)。預設關閉:在 Spaces 側欄對 Space 按右鍵 → Enable Chan / Chan config…(背景、透明度、每個狀態的動作 / 聲音 / 台詞,可新增狀態),對角色按右鍵也能開設定。見 `k-chan/RECIPE.md` |
 
 | mod | 做什麼 | 狀態 |
 |---|---|---|

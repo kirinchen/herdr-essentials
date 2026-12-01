@@ -128,3 +128,41 @@ test("an update in place keeps the window collapsed", () => {
   assert.equal(L.nextSpec(old, { html: "", data: {}, reopen: false }).collapsed, true);
   assert.equal(L.nextSpec(old, { html: "", data: {} }).collapsed, false);
 });
+
+// ---- per Space: off unless turned on; a Space's own settings over the character
+test("a terminal belongs to the deepest enabled Space holding its folder, else the one its `where` names", () => {
+  const spaces = {
+    a: { enabled: true, path: "/p/proj", name: "proj" },
+    b: { enabled: true, path: "/p/proj/sub", name: "sub" },
+    c: { enabled: false, path: "/p/off", name: "off" },
+    d: { enabled: true, name: "named" },
+  };
+  assert.equal(L.spaceOf({ cwd: "/p/proj/sub/x" }, spaces), "b");
+  assert.equal(L.spaceOf({ cwd: "/p/proj" }, spaces), "a");
+  assert.equal(L.spaceOf({ cwd: "/p/project" }, spaces), null);
+  assert.equal(L.spaceOf({ cwd: "/p/off/x" }, spaces), null);
+  assert.equal(L.spaceOf({ cwd: "/q", where: "named / #3" }, spaces), "d");
+  assert.equal(L.spaceOf({ cwd: "C:\\Users\\me\\proj\\x" }, { w: { enabled: true, path: "c:/users/me/proj" } }, true), "w");
+  assert.equal(L.spaceOf({ cwd: "/p/proj" }, undefined), null);
+  assert.equal(L.spaceAt("/p/off/x", spaces), "c");
+});
+
+test("a Space's states go over the character's, field by field, with files from the right folder", () => {
+  const ch = { states: { done: { lines: ["c"], anim: "a.webp", voice: ["v.ogg"] }, cheer: { popup: true } } };
+  const sp = { states: { done: { voice: ["mine.ogg"], lines: null }, testing: { describe: "t", anim: { file: "anim-testing.webp", frames: 6 } } } };
+  const look = L.lookFor(ch, "/char", sp, "/space");
+  assert.deepEqual(look.states.done.lines, ["c"]);
+  assert.deepEqual(look.states.done.voice, ["mine.ogg"]);
+  assert.deepEqual(look.states.done._dirs, { anim: "/char", voice: "/space" });
+  assert.deepEqual(look.states.testing._dirs, { anim: "/space", voice: "/char" });
+  assert.equal(L.checkState(look, "testing").ok, true);
+  assert.deepEqual(L.animOf("testing", look), { file: "anim-testing.webp", loop: true, frames: 6, fps: 12 });
+  assert.deepEqual(Object.keys(L.lookFor(null, null, null, null).states), []);
+});
+
+test("colors from config are checked", () => {
+  assert.equal(L.colorOf("#fdf6ff"), "#fdf6ff");
+  assert.equal(L.colorOf("#abc"), "#abc");
+  assert.equal(L.colorOf("red;background:url(x)"), null);
+  assert.equal(L.colorOf(null), null);
+});

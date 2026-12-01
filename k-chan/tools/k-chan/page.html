@@ -36,7 +36,7 @@
   <div class="chip"><span class="dot"></span><b id="who">k-chan</b><span id="st">· done</span><span class="sp"></span>
     <button id="mute" title="靜音 / 出聲">🔊</button><button id="min" title="收起">–</button><button id="x" title="關掉">✕</button></div>
   <div class="bubble"><span id="line">…</span><small id="more"></small></div>
-  <div class="char" id="char" data-float-drag-click title="點一下:跳到那個 terminal;按住拖:移動"></div>
+  <div class="char" id="char" data-float-drag-click title="點一下:跳到那個 terminal;按住拖:移動;右鍵:設定"></div>
   <div class="bar"><input id="say" placeholder="打字給它…(Enter 送出)"><button id="send" title="送進那個 terminal">➤</button></div>
 </div>
 <div class="mini" id="mini" data-float-drag-click title="點開"></div>
@@ -131,7 +131,9 @@ function play(a, { once = false, exitAfter = null, waving = false, onEnd = null 
       end(exitAfter || 1.5);
       return;
     }
-    const fw = a.frameWidth, fh = a.frameHeight, cols = Math.max(1, Math.floor(img.naturalWidth / fw));
+    const fw = a.frameWidth || img.naturalWidth / a.frames;  // no frame size: one row of equal frames
+    const fh = a.frameHeight || img.naturalHeight;
+    const cols = Math.max(1, Math.floor(img.naturalWidth / fw));
     const k = Math.min(240 / fw, 196 / fh);                 // fit the character area, keep the shape
     const el = document.createElement("div");
     el.className = "anim";
@@ -169,6 +171,8 @@ float.onData((d) => {
   $("line").textContent = d.line || "";
   $("more").textContent = d.more || "";
   $("mute").textContent = muted ? "🔇" : "🔊";
+  // the Space's background (a #color the watcher checked); else the default gradient
+  document.body.style.background = /^#[0-9a-f]{3,8}$/i.test(d.background || "") ? d.background : "";
   if (d.seq !== lastSeq) {                                  // popped up: pop, wave, speak
     lastSeq = d.seq; lastState = d.state;
     enter(d, true);
@@ -184,6 +188,8 @@ float.onCollapsed((c) => document.body.classList.toggle("collapsed", !!c));
 // ---- what you do, back to the watcher
 $("char").addEventListener("click", () => float.send({ act: "go", address: cur.address }));
 $("mini").addEventListener("click", () => float.expand());
+// right-click the character: this Space's k-chan settings
+$("char").addEventListener("contextmenu", (e) => { e.preventDefault(); float.send({ act: "config", address: cur.address }); });
 $("min").addEventListener("click", () => float.collapse({ width: 64, height: 64 }));
 $("x").addEventListener("click", () => float.send({ act: "close" }));
 $("mute").addEventListener("click", () => { muted = !muted; $("mute").textContent = muted ? "🔇" : "🔊"; float.send({ act: "mute", on: muted }); });

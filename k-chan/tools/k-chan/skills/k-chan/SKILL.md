@@ -16,6 +16,9 @@ node ${CLAUDE_PLUGIN_ROOT}/watch.mjs state <名字> [--line "一句話"]  # 切�
 node ${CLAUDE_PLUGIN_ROOT}/watch.mjs state --clear                  # 回到跟著 herdr-core
 ```
 
+使用者要先在 Herdr 側欄對這個 Space 按右鍵 → Enable Chan,角色才會理這個 Space 的 terminal;沒開也可以喊(指令照常成功),只是畫面上不會有反應。
+`states` 列的是**你目前資料夾所在那個 Space** 的狀態(Space 可以自己加狀態,在 Chan config… 裡設)。
+
 ## 步驟
 
 1. **先跑 `states`**,只從列出來的挑(標 `(herdr)` 的四個不要自己喊)。每個角色不一樣,不要猜名字;

@@ -1,7 +1,8 @@
 // k-spaces (herdr-essentials): the sidebar's right-click menus, in place of the shipped `menu` for
 // spaces, plus ones for a fold-out tab row and a machine header:
 //   tab:     Copy path, Copy address, Rename, New tab, Close
-//   space:   Rename, worktree items, Copy name, Copy path, MCP & Skills (inspect.js), Hide / Unhide, Close
+//   space:   Rename, worktree items, Copy name, Copy path, MCP & Skills (inspect.js), Discussion (k-chat),
+//            Enable / Disable Chan + Chan config… (k-chan, chan.js), Hide / Unhide, Close
 //   machine: Agents (inspect.js), Hide / Unhide (its spaces go with it)
 // Hidden spaces and machines are per window (shared.json lives in each profile's App home): see
 // hidden() in main.js. ↑/↓ move, Enter runs, Esc closes, as in the shipped menu.
@@ -10,6 +11,7 @@ import { v_flex, h_flex } from "gpui-base";
 import { run, props, closeOverlay, openOverlay, theme, keys, notify, shared, setShared } from "herdr";
 import { openAgentsInfo, openProjectInfo } from "./inspect.js";
 import { check, there } from "./has.js";
+import { loadChan, chanItems } from "./chan.js";
 
 export const HIDDEN = "k-spaces.hidden";
 // { machines: ["" (this computer) | name], spaces: [id] }
@@ -53,6 +55,8 @@ function items(p) {
         { label: "MCP & Skills", icon: "mods/k-spaces/plug.svg", hint: "this folder", act: () => openProjectInfo(openOverlay, tg), rule: true },
         // k-chat: a discussion among agents, kept in this Space's doc/chat/ (this Space is the main one).
         ...(there("k-chat") ? [{ label: "Discussion", icon: "mods/k-spaces/bot.svg", hint: "k-chat", act: () => openOverlay({ mod: "k-chat", kind: "window", key: "k-chat", width: 780, height: 0.86, props: { space: tg.id } }) }] : []),
+        // k-chan: the desktop character, on per Space (chan.js).
+        ...chanItems(tg),
         tg.hidden
           ? { label: "Unhide space", icon: "mods/k-spaces/eye.svg", act: () => setHidden("spaces", tg.id, false) }
           : { label: "Hide space", icon: "mods/k-spaces/eye-off.svg", hint: "this window", act: () => setHidden("spaces", tg.id, true) },
@@ -73,6 +77,7 @@ const shortcut = (name) => (name ? keys().find((b) => b.section === "global" && 
 export default class KMenu extends View {
   init(_p, cx) {
     cx.spawn(async (cx) => { await check(["k-chat"]); cx.notify(); });
+    cx.spawn(async (cx) => { await loadChan(); cx.notify(); });
     this.at = 0;
     this.handle = cx.focus_handle();
     cx.timer.after(20, () => this.handle.focus());

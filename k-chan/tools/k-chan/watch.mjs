@@ -68,8 +68,19 @@ const readJSON = (p, dflt = null) => { try { return JSON.parse(fs.readFileSync(p
 function writeJSON(p, v) {                                  // whole file at once: the reader never sees half of it
   fs.mkdirSync(path.dirname(p), { recursive: true });
   const tmp = p + ".tmp" + process.pid;
-  fs.writeFileSync(tmp, JSON.stringify(v, null, 2));
-  fs.renameSync(tmp, p);
+  const text = JSON.stringify(v, null, 2);
+  fs.writeFileSync(tmp, text);
+  // Windows refuses the rename (EPERM / EBUSY) while k-float has the file open: wait a little and
+  // try again, then write it in place rather than let the watcher die.
+  for (let i = 0; ; i++) {
+    try { fs.renameSync(tmp, p); return; } catch (e) {
+      if (!["EPERM", "EBUSY", "EACCES"].includes(e.code)) throw e;
+      if (i >= 8) break;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25 * (i + 1));
+    }
+  }
+  try { fs.writeFileSync(p, text); } catch (e) { log("write failed", p, e.code || e.message); }
+  try { fs.unlinkSync(tmp); } catch {}
 }
 const run = (cmd, args) => new Promise((res) => execFile(cmd, args, { env: ENV, timeout: 15000, maxBuffer: 64 << 20, windowsHide: true },
   (err, stdout, stderr) => res({ ok: !err, stdout: String(stdout || ""), stderr: String(stderr || err?.message || "") })));

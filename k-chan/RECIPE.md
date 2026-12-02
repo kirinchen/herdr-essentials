@@ -11,7 +11,7 @@ Off by default. In the Spaces sidebar (vscode-layout's `k-spaces`), right-click 
 - **Enable Chan / Disable Chan** — watch this Space's agents (terminals whose folder is in the Space's folder). Enabling starts the watcher if it isn't running.
 - **Chan config…** — this Space's settings window: on/off, background color, opacity, and each state's animation (WebP / PNG / GIF; frames + fps for a one-row strip), voice (OGG / WAV / MP3 / M4A, up to 4 MB) and lines; add your own states, ▶ preview one in the character window. Files go to `<App home>/data/k-chan/spaces/<id>/`.
 
-Right-clicking the character opens the same window for its Space. Spaces on another machine get no items (the watcher runs on this computer). The menu runs `node <App home>/tools/k-chan/watch.mjs --home <App home> enable|disable|config --space <id> --name <name> --path <folder>`, so `node` has to be on the App's PATH.
+Right-clicking the character opens the same window for its Space. A Space on another machine works too: this computer's watcher sees its terminals through `hc` (`back/t7`) and the character pops up on this screen. The menu runs `node <App home>/tools/k-chan/watch.mjs --home <App home> enable|disable|config --space <id> --name <name> --path <folder>`, so `node` has to be on the App's PATH.
 
 ## What you see
 

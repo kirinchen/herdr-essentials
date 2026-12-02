@@ -1,8 +1,9 @@
 // k-chan (herdr-essentials' k-chan package: a character on the desktop that follows the agents).
 // It is off unless turned on per Space, here in the Space menu: Enable / Disable Chan, and
 // Chan config… (background, opacity, the states' animation, voice and lines). Both run the
-// watcher, <App home>/tools/k-chan/watch.mjs, with node; left out when that file isn't there or
-// the Space is on another machine (the watcher runs on this computer).
+// watcher, <App home>/tools/k-chan/watch.mjs, with node; left out when that file isn't there.
+// A Space on another machine works too: this computer's watcher sees its terminals through hc
+// (back/t7) and pops up here, on the screen you are looking at.
 import { exec, readTextFile, appHome, notify } from "herdr";
 
 export const chan = { tool: false, spaces: {} };
@@ -26,7 +27,7 @@ async function call(cmd, args) {
 
 /** The Space menu's k-chan items for target tg ({ id, name, path, machine }). */
 export function chanItems(tg) {
-  if (!chan.tool || (typeof tg.machine === "string" && tg.machine)) return [];
+  if (!chan.tool) return [];
   const on = !!chan.spaces[tg.id]?.enabled;
   const args = ["--space", tg.id, ...(tg.name ? ["--name", tg.name] : []), ...(tg.path ? ["--path", tg.path] : [])];
   return [

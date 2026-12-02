@@ -60,9 +60,10 @@ test("the page shows the watcher's data as text, not markup", () => {
   assert.doesNotMatch(page, /\.innerHTML\s*=\s*[^;]*\bd\./, "data from the watcher goes through textContent");
 });
 
-test("the window is see-through by default and config can change it", () => {
+test("the window is see-through where the page paints nothing; config can still fade the whole window", () => {
   const d = L.nextSpec(null, { html: "", data: {} });
-  assert.deepEqual([d.opacity, d.behindOpacity, d.hoverOpacity], [0.85, 0.35, 1]);
+  assert.equal(d.transparent, true);
+  assert.deepEqual([d.opacity, d.behindOpacity, d.hoverOpacity], [1, 0.35, 1]);
   const c = L.nextSpec(d, { html: "", data: {}, look: { opacity: 0.6, hoverOpacity: 5 } });
   assert.deepEqual([c.opacity, c.behindOpacity, c.hoverOpacity], [0.6, 0.35, 1]);
 });
@@ -165,4 +166,13 @@ test("colors from config are checked", () => {
   assert.equal(L.colorOf("#abc"), "#abc");
   assert.equal(L.colorOf("red;background:url(x)"), null);
   assert.equal(L.colorOf(null), null);
+});
+
+test("a Space's look: background and character opacity apart; an old whole-window opacity counts as the background's", () => {
+  assert.deepEqual(L.lookOfSpace(null), { background: "#fdf6ff", bgOpacity: 0.85, charOpacity: 1 });
+  assert.deepEqual(L.lookOfSpace({ background: "#000", opacity: 0.4 }), { background: "#000", bgOpacity: 0.4, charOpacity: 1 });
+  assert.deepEqual(L.lookOfSpace({ bgOpacity: 0, opacity: 0.4, charOpacity: 0, background: "red" }), { background: "#fdf6ff", bgOpacity: 0, charOpacity: 0.1 });
+  assert.equal(L.rgbaOf("#fdf6ff", 0.5), "rgba(253, 246, 255, 0.5)");
+  assert.equal(L.rgbaOf("#abc", 2), "rgba(170, 187, 204, 1)");
+  assert.equal(L.rgbaOf("url(x)", 1), null);
 });

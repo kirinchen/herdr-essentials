@@ -202,15 +202,41 @@ export function lookFor(character, charDir, space, spaceDir) {
 /** A safe CSS color from config (#rgb, #rrggbb, #rrggbbaa), else null. */
 export const colorOf = (c) => (typeof c === "string" && /^#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(c) ? c : null);
 
-export const DEFAULT_OPACITY = { opacity: 0.85, behindOpacity: 0.35, hoverOpacity: 1 };
+export const DEFAULT_OPACITY = { opacity: 1, behindOpacity: 0.35, hoverOpacity: 1 };
+
+/** How see-through a Space's window is, two ways: the background, and the character on it. */
+export const DEFAULT_LOOK = { background: "#fdf6ff", bgOpacity: 0.85, charOpacity: 1 };
+
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+/**
+ * A Space's look, checked: { background, bgOpacity (0–1), charOpacity (0.1–1) }. An older config
+ * with one `opacity` for the whole window counts it as the background's.
+ */
+export function lookOfSpace(sp) {
+  const bg = Number.isFinite(sp?.bgOpacity) ? sp.bgOpacity : Number.isFinite(sp?.opacity) ? sp.opacity : DEFAULT_LOOK.bgOpacity;
+  const ch = Number.isFinite(sp?.charOpacity) ? sp.charOpacity : DEFAULT_LOOK.charOpacity;
+  return { background: colorOf(sp?.background) || DEFAULT_LOOK.background, bgOpacity: clamp(bg, 0, 1), charOpacity: clamp(ch, 0.1, 1) };
+}
+
+/** #rgb / #rrggbb (/ #rrggbbaa, its own alpha dropped) with an alpha, as rgba(); null for a bad color. */
+export function rgbaOf(color, alpha) {
+  const c = colorOf(color);
+  if (!c) return null;
+  let h = c.slice(1);
+  if (h.length === 3) h = [...h].map((x) => x + x).join("");
+  const [r, g, b] = [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16));
+  return `rgba(${r}, ${g}, ${b}, ${+clamp(Number(alpha) || 0, 0, 1).toFixed(3)})`;
+}
 
 /**
  * The window spec to write: keeps what the helper wrote back (place, size, collapsed) from the
  * old spec, and never takes the keyboard. `reopen` pops it open again (not collapsed, not
  * minimized); without it the window only gets new data where it is.
- * Faded while idle (opacity), more so when the window you work in is under it, solid under the mouse.
+ * The window is see-through where the page paints nothing (`transparent`): the page draws the
+ * background and the character with their own opacity. The whole window can still fade (opacity),
+ * more so when the window you work in is under it, solid under the mouse.
  */
-export function nextSpec(old, { html, data, place, look = {}, reopen = true }) {
+export function nextSpec(old, { html, data, place, look = {}, reopen = true, transparent = true }) {
   const spec = { ...(old || {}) };
   spec.title = "k-chan";
   spec.html = html;
@@ -218,6 +244,7 @@ export function nextSpec(old, { html, data, place, look = {}, reopen = true }) {
   spec.topmost = true;
   spec.frame = false;
   spec.focus = false;
+  spec.transparent = transparent;                            // the page paints its own half-clear background
   if (reopen || !old) {
     spec.collapsed = false;
     spec.minimized = false;

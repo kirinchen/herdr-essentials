@@ -25,7 +25,7 @@
 // Works from files only, like k-float: the window is <App home>/data/k-float/windows/k-chan.json.
 // Its own files are under <App home>/data/k-chan/:
 //   config.json   { "character": "<id>", "voice": { "volume": 0.8, "when": "all" | "mute" },
-//                   "window": { "opacity": 0.85, "behindOpacity": 0.35, "hoverOpacity": 1 },
+//                   "window": { "opacity": 1, "behindOpacity": 0.35, "hoverOpacity": 1 },   (the whole window)
 //                   "overrideMinutes": 10 }
 //   characters/<id>/character.json (+ voice and animation files)   see doc/k-chan-design.md
 //   requests/<terminal>.json   what `state` asked for, until the watcher picks it up
@@ -57,6 +57,10 @@ const EXE = process.platform === "win32" ? "k-float.exe" : "k-float";
 const KFLOAT = process.env.K_CHAN_KFLOAT || path.join(HOME, "tools", "k-float", "target", "release", EXE);
 const HC = process.env.K_CHAN_HC || "hc";
 const APP = process.env.K_CHAN_APP || "herdr-app";
+// See-through where the page paints nothing (background and character apart). WebKitGTK piles a
+// half-clear page up to solid where it repaints, so on Linux the whole window fades instead
+// (K_CHAN_TRANSPARENT=1 / 0 to force).
+const ALPHA = process.env.K_CHAN_TRANSPARENT ? process.env.K_CHAN_TRANSPARENT === "1" : process.platform !== "linux";
 const POLL = Number(process.env.K_CHAN_POLL) || 15000;   // fallback re-read when no events arrive
 
 // Children don't inherit the session they were started from (CLAUDE.md: hc in scripts).
@@ -156,6 +160,7 @@ async function show(t, from, to, { reopen = true, line = null } = {}) {
   const others = queue.filter((a) => a !== t.address);
   const tr = L.transitionFor(def, from, to);
   if (reopen) seq = Date.now();
+  const spLook = L.lookOfSpace(sp);
   const data = {
     seq, state: to, name, address: t.address,
     line: line || L.pickLine(to, name, def),
@@ -163,14 +168,16 @@ async function show(t, from, to, { reopen = true, line = null } = {}) {
     voice: muted || !reopen ? null : fileURL(def?.states?.[to]?._dirs?.voice, L.pickVoice(to, def)),
     anim: animData(def, to),
     via: tr ? { state: tr.via, exitAfter: tr.exitAfter, anim: animData(def, tr.via) } : null,
-    background: L.colorOf(sp?.background),
+    bg: L.rgbaOf(spLook.background, ALPHA ? spLook.bgOpacity : 1),   // the Space's background, half clear
+    transparent: ALPHA,
+    charOpacity: spLook.charOpacity,
     volume: Number.isFinite(cfg.voice?.volume) ? cfg.voice.volume : 0.8,
     muted,
   };
   const place = old ? null : readJSON(path.join(D, "place.json")) || L.cornerPlace(await screenSize());
   const html = fs.readFileSync(path.join(HERE, "page.html"), "utf8");
-  const look = { ...(cfg.window || {}), ...(Number.isFinite(sp?.opacity) ? { opacity: sp.opacity } : {}) };
-  writeJSON(SPEC, L.nextSpec(old, { html, data, place, look, reopen }));
+  const look = ALPHA ? cfg.window || {} : { ...(cfg.window || {}), opacity: Math.max(0.1, spLook.bgOpacity) };
+  writeJSON(SPEC, L.nextSpec(old, { html, data, place, look, reopen, transparent: ALPHA }));
   shown = t.address;
   previewing = t.address === PREVIEW;
   if (reopen) {
@@ -282,7 +289,7 @@ function readRequests() {
 
 // ---------------------------------------------------------------- the config window
 // One k-float window (config.html) per App home, for one Space at a time: on/off, background,
-// opacity, and the states (animation, voice, lines; add your own). Opened from k-spaces' Space menu
+// opacity (background and character), and the states (animation, voice, lines; add your own). Opened from k-spaces' Space menu
 // (`watch.mjs config --space ID`) or by right-clicking the character.
 let confSpace = null;
 const STATE_NAME = /^[\w-]{1,40}$/;
@@ -306,8 +313,7 @@ function configData(spaceId) {
   return {
     seq: Date.now(), space: spaceId,
     spaces: Object.entries(cfg.spaces || {}).map(([id, x]) => ({ id, name: x.name || id, path: x.path || "", enabled: !!x.enabled })),
-    cfg: sp ? { enabled: !!sp.enabled, background: L.colorOf(sp.background) || "#fdf6ff",
-      opacity: Number.isFinite(sp.opacity) ? sp.opacity : cfg.window?.opacity ?? L.DEFAULT_OPACITY.opacity } : null,
+    cfg: sp ? { enabled: !!sp.enabled, ...L.lookOfSpace(sp) } : null,
     states, character: cfg.character || null,
   };
 }
@@ -357,7 +363,8 @@ async function onConfigEvent(e) {
       if (typeof m.enabled === "boolean") sp.enabled = m.enabled;
       const color = L.colorOf(m.background);
       if (color) sp.background = color;
-      if (Number.isFinite(m.opacity)) sp.opacity = Math.min(1, Math.max(0.1, m.opacity));
+      if (Number.isFinite(m.bgOpacity)) { sp.bgOpacity = Math.min(1, Math.max(0, m.bgOpacity)); delete sp.opacity; }
+      if (Number.isFinite(m.charOpacity)) sp.charOpacity = Math.min(1, Math.max(0.1, m.charOpacity));
       sp.states = sp.states || {};
       for (const [name, st] of Object.entries(m.states || {})) {
         if (!STATE_NAME.test(name) || !st || typeof st !== "object") continue;
@@ -536,7 +543,8 @@ if (cmd === "run") {
   try { fs.unlinkSync(PID); } catch {}
 } else if (cmd === "show") {
   const name = rest[0] || "my-app";
-  await show({ address: rest[1] || "t0", name }, "working", "done");
+  const cfg = config();                                        // with the look of the Space this folder is in
+  await show({ address: rest[1] || "t0", name, _space: L.spaceAt(process.cwd(), cfg.spaces, WIN) }, "working", "done");
   console.log("shown");
 } else if (cmd === "states") {
   const { def } = hereLook();

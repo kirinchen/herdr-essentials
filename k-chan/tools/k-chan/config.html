@@ -13,7 +13,7 @@
   h2 { font-size: 12px; font-weight: 600; color: var(--dim); margin: 14px 0 6px; letter-spacing: .02em; }
   .box { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
   .field { display: flex; align-items: center; gap: 10px; min-height: 30px; }
-  .field > span:first-child { width: 72px; color: var(--dim); flex: none; }
+  .field > span:first-child { width: 84px; color: var(--dim); flex: none; }
   .field input[type=range] { flex: 1; }
   .switch { display: flex; align-items: center; gap: 8px; cursor: pointer; }
   .state { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 9px 12px; margin-bottom: 8px; }
@@ -49,7 +49,7 @@
 <footer><span class="msg" id="msg"></span><button id="close">關閉</button><button id="save" class="primary">儲存</button></footer>
 <script>
 // The config window of the k-chan watcher (watch.mjs, openConfig). Data: { seq, space, spaces: [{ id,
-// name, path, enabled }], cfg: { enabled, background, opacity } | null, states: [{ name, builtin,
+// name, path, enabled }], cfg: { enabled, background, bgOpacity, charOpacity } | null, states: [{ name, builtin,
 // describe, popup, anim: { file, frames, fps } | null, voice, lines, own, character }] }.
 // Messages back: save, file (an upload as a data: URL), unset, preview, pick (another Space), close.
 // Everything from the data is shown as text, never as markup.
@@ -106,6 +106,15 @@ function stateCard(s) {
   return card;
 }
 
+// An opacity slider for the Space (k = bgOpacity | charOpacity), shown as "不透明度 N%".
+function slider(label, k, min, tip) {
+  const v = Math.round(D.cfg[k] * 100);
+  const out = el("span", { style: "width:40px;text-align:right" }, v + "%");
+  return el("div", { className: "field", title: tip }, el("span", {}, label + "不透明度"),
+    el("input", { type: "range", min, max: 100, value: v,
+      on: { input: (e) => { topEdit[k] = +e.target.value / 100; out.textContent = e.target.value + "%"; msg("有未儲存的變更"); } } }), out);
+}
+
 function render() {
   const main = $("main");
   main.textContent = "";
@@ -123,12 +132,8 @@ function render() {
       el("span", {}, "開啟(這個 Space 的 agent 做完會跳出來)")),
     el("div", { className: "field" }, el("span", {}, "背景顏色"),
       el("input", { type: "color", value: D.cfg.background, on: { input: (e) => { topEdit.background = e.target.value; msg("有未儲存的變更"); } } })),
-    (() => {
-      const out = el("span", { style: "width:40px;text-align:right" }, Math.round(D.cfg.opacity * 100) + "%");
-      return el("div", { className: "field" }, el("span", {}, "不透明度"),
-        el("input", { type: "range", min: 10, max: 100, value: Math.round(D.cfg.opacity * 100),
-          on: { input: (e) => { topEdit.opacity = +e.target.value / 100; out.textContent = e.target.value + "%"; msg("有未儲存的變更"); } } }), out);
-    })()));
+    slider("背景", "bgOpacity", 0, "0% = 只剩角色和對話框"),
+    slider("主角", "charOpacity", 10, "角色本身")));
   main.append(el("h2", {}, "狀態(動作、聲音、台詞)"));
   for (const s of D.states) if (!removed.includes(s.name)) main.append(stateCard(s));
   for (const name of added) if (!D.states.some((s) => s.name === name)) main.append(stateCard({ name, describe: edits[name]?.describe || "", popup: false, anim: null, voice: null, lines: "", own: true }));

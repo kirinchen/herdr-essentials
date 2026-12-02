@@ -231,6 +231,10 @@ struct Spec {
     collapse_anchor: String,
     /// Written here when the person minimizes the window; a mod sets it to false to bring it back.
     minimized: bool,
+    /// See-through where the page paints nothing: the window and the web view have no background,
+    /// so a page can give its body a half-clear color and keep what it draws solid. Needs a desktop
+    /// that blends windows. Changing it reopens the window (a window can't switch it later).
+    transparent: bool,
     /// Take the keyboard: on open, or when it turns true in an update, the window comes to the front
     /// and its page gets the focus (an `autofocus` field too). Once done it is written back as false,
     /// so the next `true` asks again.
@@ -258,6 +262,7 @@ impl Default for Spec {
             collapsed_width: COLLAPSED_SIDE,
             collapsed_height: COLLAPSED_SIDE,
             collapse_anchor: "top-right".into(),
+            transparent: false,
             minimized: false,
             focus: false,
         }
@@ -604,6 +609,10 @@ fn run(dir: &Path) -> Result<(), String> {
                         }
                     };
                     bad.remove(&id);
+                    // `transparent` changed: close it here, it opens again below with the new setting.
+                    if let Some(w) = floats.iter().find(|(_, f)| f.id == id && f.spec.transparent != spec.transparent).map(|(w, _)| *w) {
+                        floats.remove(&w);
+                    }
                     if let Some(f) = floats.values_mut().find(|f| f.id == id) {
                         let fixed = fit(&mut spec, &screens(f.window.available_monitors(), f.window.primary_monitor()));
                         apply(&dir, f, spec);
@@ -848,6 +857,7 @@ fn open(
         .with_inner_size(LogicalSize::new(shown.0, shown.1))
         .with_always_on_top(spec.topmost)
         .with_decorations(spec.frame)
+        .with_transparent(spec.transparent)
         // Only a window asked to take the keyboard gets it on opening (`focus`).
         .with_focused(spec.focus);
     if let (Some(x), Some(y)) = (spec.x, spec.y) {
@@ -862,6 +872,9 @@ fn open(
     {
         use tao::platform::windows::WindowBuilderExtWindows;
         builder = builder.with_skip_taskbar(!spec.taskbar);
+        if spec.transparent && !spec.frame {
+            builder = builder.with_undecorated_shadow(false);
+        }
     }
     let window = builder.build(target).map_err(|e| e.to_string())?;
     if let (Some(x), Some(y)) = (spec.x, spec.y) {
@@ -877,6 +890,7 @@ fn open(
         // A window that appears must not take the keyboard from what the person is typing in,
         // unless its spec asks for it (`focus`).
         .with_focused(spec.focus)
+        .with_transparent(spec.transparent)
         .with_initialization_script(&page_api(id, spec.frame, spec.collapsed))
         .with_html(&spec.html)
         .with_ipc_handler(move |request| {

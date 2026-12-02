@@ -63,9 +63,10 @@ test("the page shows the watcher's data as text, not markup", () => {
 test("the window is see-through where the page paints nothing; config can still fade the whole window", () => {
   const d = L.nextSpec(null, { html: "", data: {} });
   assert.equal(d.transparent, true);
-  assert.deepEqual([d.opacity, d.behindOpacity, d.hoverOpacity], [1, 0.35, 1]);
-  const c = L.nextSpec(d, { html: "", data: {}, look: { opacity: 0.6, hoverOpacity: 5 } });
+  assert.deepEqual([d.opacity, d.behindOpacity, d.hoverOpacity], [1, undefined, 1]);
+  const c = L.nextSpec(d, { html: "", data: {}, look: { opacity: 0.6, behindOpacity: 0.35, hoverOpacity: 5 } });
   assert.deepEqual([c.opacity, c.behindOpacity, c.hoverOpacity], [0.6, 0.35, 1]);
+  assert.equal(L.nextSpec(c, { html: "", data: {} }).behindOpacity, undefined, "fading behind is off again when not asked");
 });
 
 // ---- the character's states (like an animator)
@@ -169,9 +170,9 @@ test("colors from config are checked", () => {
 });
 
 test("a Space's look: background and character opacity apart; an old whole-window opacity counts as the background's", () => {
-  assert.deepEqual(L.lookOfSpace(null), { background: "#fdf6ff", bgOpacity: 0.85, charOpacity: 1 });
-  assert.deepEqual(L.lookOfSpace({ background: "#000", opacity: 0.4 }), { background: "#000", bgOpacity: 0.4, charOpacity: 1 });
-  assert.deepEqual(L.lookOfSpace({ bgOpacity: 0, opacity: 0.4, charOpacity: 0, background: "red" }), { background: "#fdf6ff", bgOpacity: 0, charOpacity: 0.1 });
+  assert.deepEqual(L.lookOfSpace(null), { background: "#fdf6ff", bgOpacity: 0.85, charOpacity: 1, fadeBehind: false });
+  assert.deepEqual(L.lookOfSpace({ background: "#000", opacity: 0.4 }), { background: "#000", bgOpacity: 0.4, charOpacity: 1, fadeBehind: false });
+  assert.deepEqual(L.lookOfSpace({ bgOpacity: 0, opacity: 0.4, charOpacity: 0, background: "red", fadeBehind: true }), { background: "#fdf6ff", bgOpacity: 0, charOpacity: 0.1, fadeBehind: true });
   assert.equal(L.rgbaOf("#fdf6ff", 0.5), "rgba(253, 246, 255, 0.5)");
   assert.equal(L.rgbaOf("#abc", 2), "rgba(170, 187, 204, 1)");
   assert.equal(L.rgbaOf("url(x)", 1), null);

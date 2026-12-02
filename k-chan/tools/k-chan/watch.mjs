@@ -14,6 +14,11 @@
 //   watch.mjs enable|disable --space ID [--name NAME] [--path FOLDER]   Chan on / off for a Space
 //   watch.mjs config [--space ID [--name NAME] [--path FOLDER]]         open the config window
 //   watch.mjs spaces           the Spaces k-chan knows (JSON)
+//   watch.mjs get [--space ID]                  this folder's Space: look and states (JSON)
+//   watch.mjs set [--space ID] [--background #hex] [--bg-opacity 0-100] [--char-opacity 10-100] [--fade-behind on|off]
+//   watch.mjs set-state NAME [--space ID] [--describe T] [--popup on|off] [--lines "a\nb"]
+//                       [--anim FILE [--frames N] [--fps N]] [--voice FILE] [--unset anim|voice] [--remove]
+//                              change them (what the config window does; the k-chan skill tells agents how)
 //
 // Off by default: only terminals in a Space with Chan on (the Space folder holds their cwd) are
 // watched. k-spaces' Space menu runs enable / disable / config; so does right-clicking the character.
@@ -176,7 +181,8 @@ async function show(t, from, to, { reopen = true, line = null } = {}) {
   };
   const place = old ? null : readJSON(path.join(D, "place.json")) || L.cornerPlace(await screenSize());
   const html = fs.readFileSync(path.join(HERE, "page.html"), "utf8");
-  const look = ALPHA ? cfg.window || {} : { ...(cfg.window || {}), opacity: Math.max(0.1, spLook.bgOpacity) };
+  const look = { ...(cfg.window || {}), ...(ALPHA ? {} : { opacity: Math.max(0.1, spLook.bgOpacity) }),
+    behindOpacity: spLook.fadeBehind ? cfg.window?.behindOpacity ?? L.BEHIND_OPACITY : null };
   writeJSON(SPEC, L.nextSpec(old, { html, data, place, look, reopen, transparent: ALPHA }));
   shown = t.address;
   previewing = t.address === PREVIEW;
@@ -318,14 +324,14 @@ function configData(spaceId) {
   };
 }
 
-async function openConfig(spaceId, { raise = true } = {}) {
+async function openConfig(spaceId, { raise = true, note = null } = {}) {
   const cfg = config();
   if (!spaceId || !cfg.spaces?.[spaceId]) spaceId = Object.keys(cfg.spaces || {})[0] || null;
   confSpace = spaceId;
   const old = readJSON(CONF);
   if (!raise && !old) return;
   const spec = { ...(old || {}), title: "k-chan config", html: fs.readFileSync(path.join(HERE, "config.html"), "utf8"),
-    data: configData(spaceId), topmost: true, frame: true, collapsed: false, minimized: false, focus: raise };
+    data: { ...configData(spaceId), note }, topmost: true, frame: true, collapsed: false, minimized: false, focus: raise };
   if (!old) { spec.width = 440; spec.height = 640; }
   writeJSON(CONF, spec);
   if (raise) {
@@ -351,16 +357,17 @@ async function settingsChanged(id) {
   refresh();
 }
 
-async function onConfigEvent(e) {
-  if (e.type === "closed") { confSpace = null; return; }
-  if (e.type !== "message" || !e.data) return;
-  const m = e.data, id = m.space;
-  if (m.act === "pick") return openConfig(id, { raise: false });
-  if (m.act === "close") { try { fs.unlinkSync(CONF); } catch {} confSpace = null; return; }
-  if (!id || !config().spaces?.[id]) return;
+/**
+ * Applies one change to a Space's settings (from the config window, or `watch.mjs set` /
+ * `set-state`): save, file (a data: URL), unset. Returns an error text, or null when done.
+ */
+function applyConfig(m) {
+  const id = m.space;
+  if (!id || !config().spaces?.[id]) return "k-chan doesn't know this Space";
   if (m.act === "save") {
     saveSpace(id, (sp) => {
       if (typeof m.enabled === "boolean") sp.enabled = m.enabled;
+      if (typeof m.fadeBehind === "boolean") sp.fadeBehind = m.fadeBehind;
       const color = L.colorOf(m.background);
       if (color) sp.background = color;
       if (Number.isFinite(m.bgOpacity)) { sp.bgOpacity = Math.min(1, Math.max(0, m.bgOpacity)); delete sp.opacity; }
@@ -384,13 +391,14 @@ async function onConfigEvent(e) {
       for (const name of Array.isArray(m.remove) ? m.remove : []) delete sp.states[name];
     });
     log("config saved", id);
-    await settingsChanged(id);
-  } else if (m.act === "file" && UPLOAD[m.kind] && STATE_NAME.test(m.state || "")) {
+    return null;
+  }
+  if (m.act === "file" && UPLOAD[m.kind] && STATE_NAME.test(m.state || "")) {
     const ext = path.extname(String(m.name || "")).toLowerCase();
     const hit = /^data:[^;,]*;base64,(.*)$/s.exec(String(m.data || ""));
-    if (!UPLOAD[m.kind].includes(ext) || !hit) { log("upload refused:", m.kind, m.name); return; }
+    if (!UPLOAD[m.kind].includes(ext) || !hit) { log("upload refused:", m.kind, m.name); return `${m.kind} takes ${UPLOAD[m.kind].join(" ")}`; }
     const buf = Buffer.from(hit[1], "base64");
-    if (buf.length > MAX_FILE) { log("upload too big (>4 MB):", m.name); return; }
+    if (buf.length > MAX_FILE) { log("upload too big (>4 MB):", m.name); return "file too big (4 MB at most)"; }
     const file = `${m.kind}-${m.state}${ext}`;
     fs.mkdirSync(spaceDir(id), { recursive: true });
     fs.writeFileSync(path.join(spaceDir(id), file), buf);
@@ -404,10 +412,65 @@ async function onConfigEvent(e) {
       sp.states[m.state] = cur;
     });
     log("upload", id, file, buf.length);
-    await settingsChanged(id);
-  } else if (m.act === "unset" && UPLOAD[m.kind] && STATE_NAME.test(m.state || "")) {
+    return null;
+  }
+  if (m.act === "unset" && UPLOAD[m.kind] && STATE_NAME.test(m.state || "")) {
     saveSpace(id, (sp) => { if (sp.states?.[m.state]) delete sp.states[m.state][m.kind]; });
-    await settingsChanged(id);
+    return null;
+  }
+  return "nothing to do";
+}
+
+/** What `machine` calls this computer (in its `hc machine ls`), or null. */
+async function nameHere(machine) {
+  const r = await run(HC, ["exec", "--on", machine, "--", "hc", "machine", "ls", "--json"]);
+  let list; try { list = JSON.parse(r.stdout).machines; } catch { return null; }
+  const host = os.hostname().trim().toLowerCase();
+  return (list || []).find((m) => String(m?.host ?? "").trim().toLowerCase() === host)?.name || null;
+}
+
+/** The Space's agent to hand a request to: a terminal running an agent in it, idle / done first. */
+async function agentOfSpace(id) {
+  const r = await run(HC, ["ls", "--json"]);
+  let list; try { list = JSON.parse(r.stdout); } catch { return null; }
+  if (!Array.isArray(list)) list = list.terminals || [];
+  const all = Object.fromEntries(Object.entries(config().spaces || {}).map(([k, v]) => [k, { ...v, enabled: true }]));
+  const mine = list.filter((t) => (!t.state || t.state === "live") && t.agent && L.spaceOf(t, all, WIN) === id);
+  const rank = (t) => ({ idle: 0, done: 1, working: 2, blocked: 3 })[L.statusOf(t)] ?? 4;
+  return mine.sort((a, b) => rank(a) - rank(b))[0] || null;
+}
+
+async function onConfigEvent(e) {
+  if (e.type === "closed") { confSpace = null; return; }
+  if (e.type !== "message" || !e.data) return;
+  const m = e.data, id = m.space;
+  if (m.act === "pick") return openConfig(id, { raise: false });
+  if (m.act === "close") { try { fs.unlinkSync(CONF); } catch {} confSpace = null; return; }
+  if (!id || !config().spaces?.[id]) return;
+  if (["save", "file", "unset"].includes(m.act)) {
+    const err = applyConfig(m);
+    await openConfig(id, { raise: false, note: err ? "沒存到:" + err : null });
+    if (!err) await settingsChanged(id);
+  } else if (m.act === "ask" && typeof m.text === "string" && m.text.trim()) {
+    // Hand the request to the Space's own agent, as if typed in its terminal (k-chan skill: set / set-state).
+    const t = await agentOfSpace(id);
+    let note;
+    // An agent on another machine changes this one's settings through `hc exec --on <this machine>`.
+    const remote = t?.address.includes("/") ? t.address.split("/")[0] : null;
+    const via = remote ? await nameHere(remote) : null;
+    if (!t) note = "這個 Space 沒有在跑的 agent:先在這個 Space 開一個(例如 Claude Code)再試";
+    else if (remote && !via) note = `${remote} 不認得這台(它的 hc machine ls 沒有這台):請直接在這個視窗改`;
+    else {
+      const w = `${via ? `hc exec --on ${via} -- ` : ""}node ${JSON.stringify(path.join(HERE, "watch.mjs"))}`;
+      const sp = ` --space ${JSON.stringify(id)}`;
+      const msg = `[k-chan 設定] 使用者在 Chan config 視窗請你幫這個 Space 設定 k-chan:${m.text.trim().slice(0, 2000)}\n` +
+        `(設定在${via ? `另一台機器 ${via}` : "這台"}:用 ${w} get${sp} 看現況,${w} set${sp} … / set-state NAME${sp} … 改,` +
+        `參數同 k-chan skill(或那個檔開頭)。${via ? "動作 / 聲音檔要在那台,這種請使用者在設定視窗選檔。" : ""}不要直接改 config.json,改完說一聲)`;
+      const r = await run(HC, ["send", t.address, msg]);
+      note = r.ok ? `已交給 ${L.labelOf(t)}(${t.address}),它改完這裡會更新` : `送不過去(${t.address}):${r.stderr.trim().slice(0, 120)}`;
+      log("ask", id, t.address, r.ok ? "sent" : r.stderr.trim());
+    }
+    await openConfig(id, { raise: false, note });
   } else if (m.act === "preview" && STATE_NAME.test(m.state || "")) {
     const sp = config().spaces[id];
     await show({ address: PREVIEW, name: sp.name || id, _space: id }, "preview", m.state);
@@ -475,6 +538,7 @@ async function main() {
       for (const u of req.ui) {
         if (u.ui === "config") await openConfig(u.space || null);
         else if (u.ui === "refresh") { await refresh(); await openConfig(confSpace, { raise: false }); }
+        else if (u.ui === "changed" && u.space) await settingsChanged(u.space);   // `set` / `set-state` from the command line
       }
       if (req.changed || expired) await evaluate();
     } finally { ticking = false; }
@@ -487,7 +551,9 @@ function opts(args) {
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
     if (a === "--clear") o.clear = true;
-    else if (["--line", "--terminal", "--space", "--name", "--path"].includes(a)) o[a.slice(2)] = args[++i];
+    else if (["--remove"].includes(a)) o[a.slice(2)] = true;
+    else if (["--line", "--terminal", "--space", "--name", "--path", "--background", "--bg-opacity", "--char-opacity",
+      "--fade-behind", "--describe", "--popup", "--lines", "--anim", "--frames", "--fps", "--voice", "--unset"].includes(a)) o[a.slice(2)] = args[++i];
     else o._.push(a);
   }
   return o;
@@ -535,6 +601,58 @@ if (cmd === "run") {
   ask({ ui: "config", space: o.space || null });
   startBg();
   console.log("k-chan: config window asked for");
+} else if (cmd === "get" || cmd === "set" || cmd === "set-state") {
+  // Settings of the Space this folder is in (or --space), for an agent to read and change (k-chan skill).
+  const o = opts(rest);
+  const cfg = config();
+  const id = o.space || L.spaceAt(process.cwd(), cfg.spaces, WIN);
+  const fail = (t, code = 1) => { console.error("k-chan: " + t); process.exit(code); };
+  if (!id || !cfg.spaces?.[id]) fail("this folder is in no Space k-chan knows: the user turns it on first (Space right-click → Enable Chan)", 2);
+  if (cmd === "get") {
+    const d = configData(id);
+    console.log(JSON.stringify({ space: id, name: cfg.spaces[id].name || id, ...d.cfg, character: d.character,
+      states: d.states.map(({ name, builtin, describe, popup, anim, voice, lines }) => ({ name, builtin, describe, popup, anim, voice, lines: lines ? lines.split("\n") : [] })) }, null, 2));
+    process.exit(0);
+  }
+  const onOff = (v, flag) => (v === undefined ? undefined : v === "on" ? true : v === "off" ? false : fail(`${flag} takes on or off`));
+  const pct = (v, flag, lo) => {                             // 0.85 or 85 (percent)
+    if (v === undefined) return undefined;
+    const n = Number(v);
+    if (!Number.isFinite(n) || n < 0 || n > 100) fail(`${flag} takes 0–1 or 0–100`);
+    return Math.max(lo, n > 1 ? n / 100 : n);
+  };
+  const steps = [];
+  if (cmd === "set") {
+    if (o.background !== undefined && !L.colorOf(o.background)) fail("--background takes #rgb or #rrggbb");
+    steps.push({ act: "save", background: o.background, bgOpacity: pct(o["bg-opacity"], "--bg-opacity", 0),
+      charOpacity: pct(o["char-opacity"], "--char-opacity", 0.1), fadeBehind: onOff(o["fade-behind"], "--fade-behind"), states: {} });
+  } else {
+    const name = o._[0];
+    if (!name || !STATE_NAME.test(name)) fail("usage: watch.mjs set-state NAME [--describe T] [--popup on|off] [--lines \"a\\nb\"] [--anim FILE [--frames N] [--fps N]] [--voice FILE] [--unset anim|voice] [--remove]", 2);
+    if (o.remove) {
+      if (L.BUILTIN_STATES[name]) fail(`${name} is one of herdr's four states; it can be changed, not removed`);
+      steps.push({ act: "save", states: {}, remove: [name] });
+    } else {
+      const st = {};
+      if (o.describe !== undefined) st.describe = String(o.describe);
+      if (o.popup !== undefined) st.popup = onOff(o.popup, "--popup");
+      if (o.lines !== undefined) st.lines = String(o.lines).replace(/\\n/g, "\n");
+      const frames = o.frames !== undefined ? Number(o.frames) : undefined, fps = o.fps !== undefined ? Number(o.fps) : undefined;
+      if (frames !== undefined) st.frames = frames;
+      if (fps !== undefined) st.fps = fps;
+      steps.push({ act: "save", states: { [name]: st } });
+      for (const kind of ["anim", "voice"]) {
+        if (!o[kind]) continue;
+        const f = path.resolve(o[kind]);
+        let buf; try { buf = fs.readFileSync(f); } catch { fail(`can't read ${o[kind]}`); }
+        steps.push({ act: "file", state: name, kind, name: path.basename(f), data: "data:;base64," + buf.toString("base64"), frames, fps });
+      }
+      if (o.unset) steps.push({ act: "unset", state: name, kind: o.unset });
+    }
+  }
+  for (const m of steps) { const err = applyConfig({ ...m, space: id }); if (err) fail(err); }
+  ask({ ui: "changed", space: id });
+  console.log(`k-chan: ${cfg.spaces[id].name || id} updated${watching() ? "" : " (watcher is not running: it shows next time it starts)"}`);
 } else if (cmd === "spaces") {
   console.log(JSON.stringify(config().spaces || {}));
 } else if (cmd === "stop") {

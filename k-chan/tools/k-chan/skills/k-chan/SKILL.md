@@ -1,6 +1,6 @@
 ---
 name: k-chan
-description: 在 herdr-core terminal 裡工作時,讓桌面角色 k-chan 顯示你現在在做什麼。開始一段要跑一陣子的事(跑測試、建置、部署)、遇到需要使用者來看的錯誤、那段事結束要回到平常、或使用者提到 k-chan / agent 醬 / 角色狀態時用。只能用角色包定義的狀態,先列再挑。
+description: 在 herdr-core terminal 裡工作時,讓桌面角色 k-chan 顯示你現在在做什麼,或幫使用者改這個 Space 的 k-chan 設定。開始一段要跑一陣子的事(跑測試、建置、部署)、遇到需要使用者來看的錯誤、那段事結束要回到平常、使用者要改 k-chan 的背景 / 透明度 / 狀態 / 台詞 / 動作 / 聲音(訊息開頭是「[k-chan 設定]」也是)、或提到 k-chan / agent 醬 / 角色狀態時用。只能用角色包定義的狀態,先列再挑。
 ---
 
 # k-chan:告訴桌面角色你在做什麼
@@ -37,3 +37,28 @@ node ${CLAUDE_PLUGIN_ROOT}/watch.mjs state --clear                  # 回到跟�
 - 會跳出來的狀態會打斷使用者:真的需要人看才用。
 - 環境裡沒有 `HC_TERMINAL_ID`(不在 herdr-core terminal 裡)→ 指令會回錯(exit 2),這時不用 k-chan,照常工作。
 - 監看程式沒在跑也沒關係:指令會照常記下,並提醒「watcher is not running」;不用替使用者啟動它。
+
+## 幫使用者改設定
+
+使用者在 Chan config 視窗的「請 agent 幫你設定」打字,會以 `[k-chan 設定] …` 送到你這裡;在終端機直接請你改也一樣。
+設定是**這個 Space 的**(你目前資料夾所在那個),改完設定視窗和角色會自己更新。
+
+```bash
+node ${CLAUDE_PLUGIN_ROOT}/watch.mjs get                 # 先看現況(JSON:背景、透明度、每個狀態)
+node ${CLAUDE_PLUGIN_ROOT}/watch.mjs set --background "#dbeafe" --bg-opacity 70 --char-opacity 100 --fade-behind off
+node ${CLAUDE_PLUGIN_ROOT}/watch.mjs set-state testing --describe "跑測試時" --popup off --lines '{name} 在跑測試…\n測試跑起來囉'
+node ${CLAUDE_PLUGIN_ROOT}/watch.mjs set-state testing --anim ./art/testing.webp --frames 8 --fps 12   # 動作:.webp/.png/.gif
+node ${CLAUDE_PLUGIN_ROOT}/watch.mjs set-state done --voice ./art/done.ogg                          # 聲音:.ogg/.wav/.mp3/.m4a
+node ${CLAUDE_PLUGIN_ROOT}/watch.mjs set-state testing --unset anim     # 改回預設圖 / 預設說話聲(voice)
+node ${CLAUDE_PLUGIN_ROOT}/watch.mjs set-state testing --remove         # 刪掉自己加的狀態(herdr 的四個不能刪)
+```
+
+- 訊息裡給了完整指令(例如 `hc exec --on laptop -- node "…/watch.mjs" get --space "back/sp…"`,設定在使用者的另一台機器)時,**照那個寫法跑**,`set` / `set-state` 也一樣接在後面;這時動作 / 聲音檔在那台,請使用者在設定視窗選檔。
+- **不要直接改 config.json**,一律走這些指令(會檢查顏色、範圍、檔案類型,檔案上限 4 MB,會複製進 k-chan 自己的資料夾)。
+- 透明度寫 0–100(或 0–1):`--bg-opacity` 是背景,0 = 只剩角色和對話框;`--char-opacity` 是角色本身,最低 10。
+  `--fade-behind on` = 使用者正在用的視窗跟它重疊時整窗淡化(預設關)。
+- 新狀態名字只能用英數、`-`、`_`;台詞一行一句(`\n` 分行),`{name}` 會換成 terminal 名字,最多 20 句。
+- `--popup on` 會讓角色在進到這個狀態時跳出來打斷使用者,只給真的需要人看的狀態。
+- 動作 / 聲音檔要使用者給或你在這個 repo 裡找到的;**不要自己上網抓圖**,沒有素材就只改文字設定、跟使用者說缺什麼。
+- 回錯 exit 2「this folder is in no Space k-chan knows」= 這個 Space 還沒開 Chan:請使用者在 Space 右鍵 → Enable Chan。
+- 改完用一兩句話告訴使用者改了什麼(在設定視窗按 ▶ 預覽可以看)。

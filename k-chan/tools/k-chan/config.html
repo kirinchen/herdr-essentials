@@ -49,9 +49,10 @@
 <footer><span class="msg" id="msg"></span><button id="close">關閉</button><button id="save" class="primary">儲存</button></footer>
 <script>
 // The config window of the k-chan watcher (watch.mjs, openConfig). Data: { seq, space, spaces: [{ id,
-// name, path, enabled }], cfg: { enabled, background, bgOpacity, charOpacity } | null, states: [{ name, builtin,
+// name, path, enabled }], cfg: { enabled, background, bgOpacity, charOpacity, fadeBehind } | null, note, states: [{ name, builtin,
 // describe, popup, anim: { file, frames, fps } | null, voice, lines, own, character }] }.
-// Messages back: save, file (an upload as a data: URL), unset, preview, pick (another Space), close.
+// Messages back: save, file (an upload as a data: URL), unset, preview, pick (another Space), close,
+// ask (text for the Space's agent, which changes the settings with `watch.mjs set` / `set-state`).
 // Everything from the data is shown as text, never as markup.
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => {
@@ -133,7 +134,18 @@ function render() {
     el("div", { className: "field" }, el("span", {}, "背景顏色"),
       el("input", { type: "color", value: D.cfg.background, on: { input: (e) => { topEdit.background = e.target.value; msg("有未儲存的變更"); } } })),
     slider("背景", "bgOpacity", 0, "0% = 只剩角色和對話框"),
-    slider("主角", "charOpacity", 10, "角色本身")));
+    slider("主角", "charOpacity", 10, "角色本身"),
+    el("label", { className: "field switch", title: "你正在用的視窗跟它重疊時,整個視窗淡到 35%" }, el("span", {}, "被蓋住時"),
+      el("input", { type: "checkbox", checked: !!D.cfg.fadeBehind, on: { change: (e) => { topEdit.fadeBehind = e.target.checked; msg("有未儲存的變更"); } } }),
+      el("span", {}, "淡化(整個視窗)"))));
+  const ask = el("textarea", { placeholder: "例:加一個 testing 狀態,跑測試時用,台詞俏皮一點;背景改淡藍、透明一點", style: "width:100%;height:56px;resize:vertical" });
+  main.append(el("h2", {}, "請 agent 幫你設定"), el("div", { className: "box" }, ask,
+    el("div", { className: "add", style: "margin-top:6px;justify-content:space-between;align-items:center" },
+      el("span", { className: "path", style: "margin:0" }, "交給這個 Space 正在跑的 agent,像在它的 terminal 打字"),
+      el("button", { on: { click: () => {
+        if (!ask.value.trim()) return msg("先寫要改什麼");
+        send({ act: "ask", space: D.space, text: ask.value }); msg("送出中…"); ask.value = "";
+      } } }, "送給 agent"))));
   main.append(el("h2", {}, "狀態(動作、聲音、台詞)"));
   for (const s of D.states) if (!removed.includes(s.name)) main.append(stateCard(s));
   for (const name of added) if (!D.states.some((s) => s.name === name)) main.append(stateCard({ name, describe: edits[name]?.describe || "", popup: false, anim: null, voice: null, lines: "", own: true }));
@@ -172,7 +184,7 @@ float.onData((d) => {
   D = d;
   topEdit = {}; edits = {}; removed = []; added = [];
   render();
-  if (sameSpace) msg("已更新");
+  if (d.note) msg(d.note); else if (sameSpace) msg("已更新");
 });
 $("space").addEventListener("change", (e) => send({ act: "pick", space: e.target.value }));
 $("save").addEventListener("click", save);

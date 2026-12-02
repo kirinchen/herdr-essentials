@@ -3037,6 +3037,7 @@ flowchart LR
 ```
 
 - 預設關:只看「資料夾在已開啟 Space 資料夾底下」的 terminal(最深的那個 Space;沒有資料夾就比 `where` 的 Space 名)
-- 設定存 `config.json` 的 `spaces.<space id>`:`enabled`、`background`、`opacity`、`states`(疊在角色包上面,一個欄位一個欄位蓋);上傳的檔放 `data/k-chan/spaces/<id>/`
-- 遠端機器的 Space 不給選項(監看程式只在本機跑)
+- 設定存 `config.json` 的 `spaces.<space id>`:`enabled`、`background`、`bgOpacity`(背景)、`charOpacity`(主角)、`fadeBehind`(被蓋住時整窗淡化,預設關)、`states`(疊在角色包上面,一個欄位一個欄位蓋);上傳的檔放 `data/k-chan/spaces/<id>/`
+- ~~遠端機器的 Space 不給選項(監看程式只在本機跑)~~ 2026-12-02 改:遠端的 Space 也能開,本機監看程式透過 hc 看得到 `back/tN`,角色跳在你看的那台
+- 2026-12-02:透明度拆成背景 / 主角(k-float `transparent`;Linux WebKitGTK 會疊色,退回整窗);設定可由該 Space 的 agent 改(`watch.mjs get / set / set-state`,設定視窗的輸入框用 `hc send` 交給它,別台的 agent 用 `hc exec --on`)
 - Herdr 選單沒有子選單,所以是兩個項目:「Enable / Disable Chan」「Chan config…」

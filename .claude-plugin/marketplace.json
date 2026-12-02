@@ -13,7 +13,7 @@
     {
       "name": "k-chan",
       "source": "./k-chan/tools/k-chan",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "description": "讓桌面角色 k-chan 顯示 agent 在做什麼:切到角色包定義的狀態(跑測試、出錯…),需要時跳出來找使用者",
       "category": "productivity",
       "keywords": ["herdr", "k-chan", "character", "status"]

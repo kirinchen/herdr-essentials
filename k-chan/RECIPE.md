@@ -9,7 +9,7 @@ First version. Design and what comes next: `doc/k-chan-design.md`.
 Off by default. In the Spaces sidebar (vscode-layout's `k-spaces`), right-click a Space:
 
 - **Enable Chan / Disable Chan** — watch this Space's agents (terminals whose folder is in the Space's folder). Enabling starts the watcher if it isn't running.
-- **Chan config…** — this Space's settings window: on/off, background color, opacity, and each state's animation (WebP / PNG / GIF; frames + fps for a one-row strip), voice (OGG / WAV / MP3 / M4A, up to 4 MB) and lines; add your own states, ▶ preview one in the character window. Files go to `<App home>/data/k-chan/spaces/<id>/`.
+- **Chan config…** — this Space's settings window: on/off, background color, background opacity, character opacity, fade while covered (off by default), a box that hands a request to the Space's agent (see below), and each state's animation (WebP / PNG / GIF; frames + fps for a one-row strip), voice (OGG / WAV / MP3 / M4A, up to 4 MB) and lines; add your own states, ▶ preview one in the character window. Files go to `<App home>/data/k-chan/spaces/<id>/`.
 
 Right-clicking the character opens the same window for its Space. A Space on another machine works too: this computer's watcher sees its terminals through `hc` (`back/t7`) and the character pops up on this screen. The menu runs `node <App home>/tools/k-chan/watch.mjs --home <App home> enable|disable|config --space <id> --name <name> --path <folder>`, so `node` has to be on the App's PATH.
 
@@ -44,12 +44,16 @@ node <App home>/tools/k-chan/watch.mjs start     # background; stop / run (foreg
 
 ```json
 { "character": "<id>", "voice": { "volume": 0.8, "when": "all" },
-  "window": { "opacity": 0.85, "behindOpacity": 0.35, "hoverOpacity": 1 }, "overrideMinutes": 10,
+  "window": { "opacity": 1, "hoverOpacity": 1 }, "overrideMinutes": 10,
   "spaces": { "<space id>": { "name": "my-app", "path": "/work/my-app", "enabled": true,
-              "background": "#fdf6ff", "opacity": 0.85, "states": { "testing": { "describe": "…", "anim": { "file": "anim-testing.webp", "frames": 6 } } } } } }
+              "background": "#fdf6ff", "bgOpacity": 0.85, "charOpacity": 1, "fadeBehind": false, "states": { "testing": { "describe": "…", "anim": { "file": "anim-testing.webp", "frames": 6 } } } } } }
 ```
 
-`spaces` is written by the Space menu and the config window; a Space's `states` go over the character's, field by field. The window is see-through (whole window, k-float `opacity`; a Space's `opacity` wins): faded at rest, fainter while you work in a window under it, solid under the mouse.
+`spaces` is written by the Space menu and the config window; a Space's `states` go over the character's, field by field. The k-float window is see-through where the page paints nothing (k-float `transparent`): the page paints the Space's background at `bgOpacity` and the character at `charOpacity`. `fadeBehind` fades the whole window to 0.35 while the window you work in is under it. On Linux, WebKitGTK piles a half-clear page up to solid where it repaints, so there the whole window fades to `bgOpacity` instead (`K_CHAN_TRANSPARENT=1` forces the real thing). An older Space `opacity` counts as `bgOpacity`.
+
+### Letting the Space's agent change it
+
+`watch.mjs get | set | set-state` read and change the settings of the Space the current folder is in (or `--space`), with the same checks as the config window: `set --background "#dbeafe" --bg-opacity 70 --char-opacity 100 --fade-behind off`, `set-state testing --describe … --popup off --lines 'a\nb' --anim art.webp --frames 8 --fps 12 --voice v.ogg`, `--unset anim|voice`, `--remove`. The k-chan skill teaches agents to use them. The config window's "請 agent 幫你設定" box types the request into the Space's agent (`hc send`, idle / done ones first); an agent on another machine gets the command as `hc exec --on <this machine> -- node …/watch.mjs … --space <id>` (files then come from the config window).
 
 `<App home>/data/k-chan/characters/<id>/character.json` works like an animator:
 

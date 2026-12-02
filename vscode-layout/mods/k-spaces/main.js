@@ -344,18 +344,18 @@ export default class Spaces extends View {
   // k-spaces: Hide / Unhide for this window: a machine (with its spaces) or a space. Hidden ones show,
   // dimmed, while the Spaces header's eye is on.
   isHidden(w) {
-    const h = hidden();
+    const h = this.once("hidden", hidden);
     return h.spaces.includes(w.id) || h.machines.includes(w.machine ?? "");
   }
 
   orderingDue(now) {
     return this.ordering && now - this.ordering.at >= 1000
-      && this.ordering.machines.every(name => machines().some(m => m.name === name && m.layout === "ready"));
+      && this.ordering.machines.every(name => this.once("machines", machines).some(m => m.name === name && m.layout === "ready"));
   }
 
   // Spaces in order, each worktree space moved under its main checkout's.
   ordered() {
-    const sp = spaces(), ps = panes();
+    const sp = this.once("spaces", spaces), ps = this.once("panes", panes);
     const ready = (w) => this.shown.has(w.id) || where(w, ps) in this.git || Date.now() - (this.born[w.id] ??= Date.now()) > 1500;
     for (const w of sp) if (!this.shown.has(w.id) && ready(w)) this.shown.add(w.id);
     const list = sp.map((w, i) => ({ w, i, g: this.git[where(w, ps)] ?? null }));
@@ -375,7 +375,7 @@ export default class Spaces extends View {
     // write can lose a sync conflict: allow the echo to settle before retrying.
     const order = sp.map(w => w.id);
     const target = out.map(r => r.w.id);
-    const key = JSON.stringify([order, target, machines()]);
+    const key = JSON.stringify([order, target, this.once("machines", machines)]);
     if (order.every((id, i) => id === target[i])) {
       this.ordering = null;
     } else if (this.ordering?.key !== key || this.orderingDue(Date.now())) {
@@ -397,7 +397,7 @@ export default class Spaces extends View {
   grouped(t, collapsed) {
     // k-spaces: hidden spaces and machines (this window) are left out unless the header's eye shows them.
     const showHidden = shared("k-spaces.showHidden") === true;
-    const hiddenMachines = new Set(hidden().machines);
+    const hiddenMachines = new Set(this.once("hidden", hidden).machines);
     const rows = this.ordered().filter(r => showHidden || !this.isHidden(r.w));
     const draw = (r) => (collapsed ? this.compact(r, t) : this.withTabs(r, t));
     // Where the active space's row lands among the children this returns: the list scrolls by its direct
@@ -407,9 +407,9 @@ export default class Spaces extends View {
     const remote = [...new Set([...rows.map(r => r.w.machine).filter(Boolean), ...this.machines.map(m => m.name), ...Object.keys(this.reconnecting)])]
       .filter(m => showHidden || !hiddenMachines.has(m)).sort();
     const loading = m => {
-      const layout = machines().find(k => k.name === m)?.layout;
+      const layout = this.once("machines", machines).find(k => k.name === m)?.layout;
       return layout === "loading" || (!layout && this.machines.some(k => k.name === m && k.state === "connected"))
-        || spaces().some(s => (s.machine ?? null) === m && !this.shown.has(s.id));
+        || this.once("spaces", spaces).some(s => (s.machine ?? null) === m && !this.shown.has(s.id));
     };
     const loadingRow = m => h_flex().id(`machine-loading-${m ?? "local"}`).h(28).flex_none().px(collapsed ? 0 : 8).items_center().when(collapsed, el => el.justify_center()).text_size(12).text_color(t.dim).child(collapsed ? "…" : "Loading…");
     if (!remote.length) {
@@ -509,8 +509,8 @@ export default class Spaces extends View {
 
   row({ w, i, g, tree }, t) {
     const on = w.active;
-    const fromIndex = this.pressed === null ? -1 : spaces().findIndex(s => s.id === this.pressed);
-    const colors = shared("space.colors") ?? {};
+    const fromIndex = this.pressed === null ? -1 : this.once("spaces", spaces).findIndex(s => s.id === this.pressed);
+    const colors = this.once("colors", () => shared("space.colors") ?? {});
     const color = colors[w.id] ?? "ansi6";
     const fill = color.startsWith("#") ? color : (MARK[color] ?? t[color]);
     return v_flex()
@@ -605,14 +605,14 @@ export default class Spaces extends View {
   withTabs(r, t) {
     const w = r.w;
     if (!this.tabsOpen.has(w.id)) return this.row(r, t);
-    const ps = panes();
+    const ps = this.once("panes", panes);
     // The same name and tag as its agent's row in k-agents: what another mod gave it in shared
     // "k-agents.rows" (kirin-tide: "<card>-<title>" and the card's status), else the tab's own name.
     const given = shared("k-agents.rows");
     const text = (v) => typeof v === "string" && v.trim() ? v.trim() : null;
     // Read agents() and panes() once per draw, not once per tab: they are live and slow to
     // build, and doing it per tab on a busy setup ran past the frame and got the view interrupted.
-    const agentOf = given && typeof given === "object" ? new Map(agents().map(x => [x.pane, x])) : null;
+    const agentOf = given && typeof given === "object" ? new Map(this.once("agents", agents).map(x => [x.pane, x])) : null;
     const byTab = new Map();
     for (const p of ps) { const l = byTab.get(p.tab); if (l) l.push(p); else byTab.set(p.tab, [p]); }
     const rowGiven = (pane) => {
@@ -676,7 +676,18 @@ export default class Spaces extends View {
       .child(div().absolute().right(5).text_color(tone(t, w.status)).child(glyph(w.status))));
   }
 
+  // Live lists (spaces(), panes(), agents(), hidden()…) copy everything on each read. Read each once
+  // per draw: read per row, a busy sidebar ran past the frame and the view got "interrupted".
+  once(key, read) {
+    return this.frame ? (this.frame[key] ??= read()) : read();
+  }
+
   render() {
+    this.frame = {};
+    try { return this.draw(); } finally { this.frame = null; }
+  }
+
+  draw() {
     if (this.repoView) return div().size_full().child(this.repoView);
     const t = theme();
     const collapsed = narrow();
@@ -694,7 +705,7 @@ export default class Spaces extends View {
     if (changed) setShared("space.colors", kept);
     const list = this.grouped(t, collapsed);
     const showHidden = shared("k-spaces.showHidden") === true;
-    const h = hidden();
+    const h = this.once("hidden", hidden);
     const hiddenCount = h.machines.length + sp.filter(w => h.spaces.includes(w.id) && !h.machines.includes(w.machine ?? "")).length;
     // Bring the active space into view when it, or its place in the list, changes; a row already in view stays put.
     const active = sp.find(p => p.active)?.id;

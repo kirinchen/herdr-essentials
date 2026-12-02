@@ -610,14 +610,20 @@ export default class Spaces extends View {
     // "k-agents.rows" (kirin-tide: "<card>-<title>" and the card's status), else the tab's own name.
     const given = shared("k-agents.rows");
     const text = (v) => typeof v === "string" && v.trim() ? v.trim() : null;
+    // Read agents() and panes() once per draw, not once per tab: they are live and slow to
+    // build, and doing it per tab on a busy setup ran past the frame and got the view interrupted.
+    const agentOf = given && typeof given === "object" ? new Map(agents().map(x => [x.pane, x])) : null;
+    const byTab = new Map();
+    for (const p of ps) { const l = byTab.get(p.tab); if (l) l.push(p); else byTab.set(p.tab, [p]); }
     const rowGiven = (pane) => {
-      if (!pane || !given || typeof given !== "object") return null;
-      const a = agents().find(x => x.pane === pane.pane);
+      if (!pane || !agentOf) return null;
+      const a = agentOf.get(pane.pane);
       const g = a ? given[a.address] : null;
       return g && typeof g === "object" ? g : null;
     };
     const tabRow = (c) => {
-      const lead = ps.find(p => p.tab === c.id && p.program?.agent) ?? ps.find(p => p.tab === c.id);
+      const mine = byTab.get(c.id) ?? [];
+      const lead = mine.find(p => p.program?.agent) ?? mine[0];
       const extra = rowGiven(lead);
       const name = text(extra?.name) ?? (c.named ? c.name : (lead?.program?.name ?? c.name));
       const tag = text(extra?.tag);

@@ -455,12 +455,21 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let (cmd, dir) = match args.as_slice() {
         [c, d] if ["start", "run", "stop"].contains(&c.as_str()) => (c.as_str(), PathBuf::from(d)),
+        [c, f] if c == "shot" => {
+            match shot(Path::new(f)) {
+                Ok(()) => return,
+                Err(e) => {
+                    eprintln!("k-float: {e}");
+                    std::process::exit(1);
+                }
+            }
+        }
         [v] if v == "--version" || v == "-V" => {
             println!("k-float {VERSION}");
             return;
         }
         _ => {
-            eprintln!("usage: k-float start|run|stop <dir>\n       k-float --version");
+            eprintln!("usage: k-float start|run|stop <dir>\n       k-float shot <file.png>   (the whole desktop; Linux / X11)\n       k-float --version");
             std::process::exit(2);
         }
     };
@@ -473,6 +482,23 @@ fn main() {
         eprintln!("k-float: {e}");
         std::process::exit(1);
     }
+}
+
+/// Saves the whole desktop (every screen) as a PNG: for a page that lets you mark part of it.
+#[cfg(target_os = "linux")]
+fn shot(file: &Path) -> Result<(), String> {
+    use gtk::gdk::prelude::*;
+    gtk::init().map_err(|e| format!("no display: {e}"))?;
+    let screen = gtk::gdk::Screen::default().ok_or("no screen")?;
+    let root = screen.root_window().ok_or("no root window")?;
+    let (w, h) = (root.width(), root.height());
+    let pix = root.pixbuf(0, 0, w, h).ok_or("can't read the screen (Wayland? use the system screenshot tool)")?;
+    pix.savev(file, "png", &[]).map_err(|e| format!("{}: {e}", file.display()))
+}
+
+#[cfg(not(target_os = "linux"))]
+fn shot(_file: &Path) -> Result<(), String> {
+    Err("shot is Linux only; on Windows take it with PowerShell (CopyFromScreen)".into())
 }
 
 fn prepare(dir: &Path) -> Result<(), String> {

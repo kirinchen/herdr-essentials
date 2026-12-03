@@ -64,6 +64,7 @@ const PREVIEW = "preview";                                       // the address 
 const EXE = process.platform === "win32" ? "k-float.exe" : "k-float";
 const KFLOAT = process.env.K_CHAN_KFLOAT || path.join(HOME, "tools", "k-float", "target", "release", EXE);
 const HC = process.env.K_CHAN_HC || "hc";
+const LENS = path.join(HOME, "tools", "k-lens", "lens.mjs");    // k-lens: 🔍 on the character
 const APP = process.env.K_CHAN_APP || "herdr-app";
 // See-through where the page paints nothing (background and character apart). WebKitGTK piles a
 // half-clear page up to solid where it repaints, so on Linux the whole window fades instead
@@ -208,7 +209,7 @@ async function show(t, from, to, { reopen = true, line = null, voice = null, mov
   if (moving === undefined) moving = w.trip && w.trip.phase !== "stay" ? w.trip.dir : null;   // still walking
   const said = line || L.pickLine(to, name, def);
   const data = {
-    seq, state: to, name, address: t.address,
+    seq, state: to, name, address: t.address, lens: fs.existsSync(LENS),
     line: said,
     more: to === "done" && others.length ? `還有 ${others.length} 個也做完了` : "",
     voice: muted || !reopen ? null : await voiceFor(cfg, def, to, said, voice),
@@ -342,6 +343,8 @@ async function onEvent(key, e) {
     } else if (m.act === "send" && m.address && m.text) {
       const r = await run(HC, ["send", m.address, String(m.text)]);
       if (!r.ok) log("hc send failed:", r.stderr.trim());
+    } else if (m.act === "lens" && m.address) {
+      lens(key, m.address);
     } else if (m.act === "close") {
       dismiss(key);
     } else if (m.act === "config") {
@@ -352,6 +355,33 @@ async function onEvent(key, e) {
       writeJSON(path.join(D, "config.json"), cfg);
     }
   }
+}
+
+// 🔍: k-lens captures part of the screen; its path (copied over first for a terminal on another
+// machine) goes into the character's text box, for you to add a question and send.
+let lensing = false, drafts = 0;
+function lens(key, address) {
+  if (lensing || !fs.existsSync(LENS)) return;
+  lensing = true;
+  execFile(process.execPath, [LENS, "capture", "--home", HOME], { env: ENV, timeout: 600000, windowsHide: true }, async (err, stdout, stderr) => {
+    lensing = false;
+    let file = String(stdout || "").trim().split(/\r?\n/).pop();
+    if (err || !file) { if (err?.code !== 1) log("k-lens:", String(stderr || err?.message || "").trim().slice(0, 300)); return; }
+    let windows = WIN;
+    if (address.includes("/")) {                             // another machine: hc put lands a copy there
+      const r = await run(HC, ["put", address, file, "--json"]);
+      if (!r.ok) { log("hc put failed:", r.stderr.trim()); return; }
+      let p = r.stdout.trim();
+      try { const j = JSON.parse(p); p = j.path ?? j.landed ?? j.file ?? Object.values(j).find((v) => typeof v === "string") ?? p; } catch {}
+      file = p; windows = /^[A-Za-z]:\\/.test(p);
+    }
+    const q = /^[\w.\/@%+=:,~\\-]+$/.test(file) ? file : windows ? `"${file}"` : `'${file.replace(/'/g, "'\\''")}'`;
+    const w = winOf(key), p = specOf(w?.name || L.windowName(key));
+    const spec = readJSON(p);
+    if (!spec?.data) return;                                 // the window went meanwhile
+    spec.data.draft = { n: ++drafts, text: q + " " };
+    writeJSON(p, spec);
+  });
 }
 
 // ---------------------------------------------------------------- the states

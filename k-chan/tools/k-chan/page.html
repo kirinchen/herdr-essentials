@@ -41,7 +41,7 @@
 </style>
 <div class="full">
   <div class="chip"><span class="dot"></span><b id="who">k-chan</b><span id="st">· done</span><span class="sp"></span>
-    <button id="mute" title="靜音 / 出聲">🔊</button><button id="min" title="收起">–</button><button id="x" title="關掉">✕</button></div>
+    <button id="lens" title="擷取畫面:框一塊、畫記號,貼進下面的輸入框" hidden>🔍</button><button id="mute" title="靜音 / 出聲">🔊</button><button id="min" title="收起">–</button><button id="x" title="關掉">✕</button></div>
   <div class="bubble"><span id="line">…</span><small id="more"></small></div>
   <div class="char" id="char" data-float-drag-click title="點一下:跳到那個 terminal;按住拖:移動;右鍵:設定"></div>
   <div class="bar"><input id="say" placeholder="打字給它…(Enter 送出)"><button id="send" title="送進那個 terminal">➤</button></div>
@@ -186,6 +186,11 @@ float.onData((d) => {
   $("line").textContent = d.line || "";
   $("more").textContent = d.more || "";
   $("mute").textContent = muted ? "🔇" : "🔊";
+  $("lens").hidden = !d.lens;                               // k-lens is installed
+  if (d.draft && d.draft.n !== lastDraft) {                 // a capture came back: its path goes in the text box
+    lastDraft = d.draft.n;
+    if (lastDraft > 0) { const s = $("say"); s.value = d.draft.text + s.value.trimStart(); s.focus(); s.setSelectionRange(s.value.length, s.value.length); }
+  }
   // the Space's background as rgba() with its opacity (the watcher built it); else the default gradient.
   // The character has its own opacity.
   document.body.classList.toggle("clear", !!d.transparent);
@@ -245,6 +250,8 @@ $("mini").addEventListener("click", () => float.expand());
 $("char").addEventListener("contextmenu", (e) => { e.preventDefault(); float.send({ act: "config", address: cur.address }); });
 $("min").addEventListener("click", () => float.collapse({ width: 64, height: 64 }));
 $("x").addEventListener("click", () => float.send({ act: "close" }));
+let lastDraft = 0;
+$("lens").addEventListener("click", () => float.send({ act: "lens", address: cur.address }));
 $("mute").addEventListener("click", () => { muted = !muted; $("mute").textContent = muted ? "🔇" : "🔊"; float.send({ act: "mute", on: muted }); });
 function send() {
   const text = $("say").value.trim(); if (!text) return;

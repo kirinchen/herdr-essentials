@@ -38,6 +38,11 @@ dst=$H/tools/k-chan
 if [ -L "$dst" ] || [ -d "$dst" ]; then rm -rf "$dst"; fi
 if [ "$MODE" = link ]; then ln -s "$HERE/k-chan/tools/k-chan" "$dst"; echo "tool: k-chan -> $HERE/k-chan/tools/k-chan"
 else mkdir -p "$dst"; cp -r "$HERE/k-chan/tools/k-chan/." "$dst/"; echo "tool: k-chan (copy)"; fi
+# k-lens 的擷取程式(tools/k-lens/lens.mjs):k-lens mod 的 Capture、k-chan 的 🔍 都呼叫它。
+dst=$H/tools/k-lens
+if [ -L "$dst" ] || [ -d "$dst" ]; then rm -rf "$dst"; fi
+if [ "$MODE" = link ]; then ln -s "$HERE/k-lens/tools/k-lens" "$dst"; echo "tool: k-lens -> $HERE/k-lens/tools/k-lens"
+else mkdir -p "$dst"; cp -r "$HERE/k-lens/tools/k-lens/." "$dst/"; echo "tool: k-lens (copy)"; fi
 # k-float 的輔助程式(tools/k-float,Rust):這台自己建一支,float.js 從 App home 的 tools/k-float/target/release 找它。
 # link 模式整個資料夾 link 過去;複製模式只放執行檔(target/ 很大)。沒有 cargo 就跳過,k-float / k-note 會說找不到輔助程式。
 EXE=k-float; case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) EXE=k-float.exe;; esac
@@ -116,6 +121,20 @@ if ! grep -q '"k-attach"' "$K"; then
     if (!done) process.exit(1);
     fs.writeFileSync(f, JSON.stringify(l, null, 2) + "\n");'; then echo "layout: k-main 的狀態列右邊放 k-attach(Attach / Paste shot)"
   else echo "layout: 沒找到 k-status 或沒有 node,k-attach 沒放進 k-main(Attach / Paste shot 不會出現)" >&2; fi
+fi
+# k-lens(Capture:框選畫面、畫記號、貼進 terminal):放在 k-attach 左邊。重跑不會重複放。
+if grep -q '"k-attach"' "$K" && ! grep -q '"k-lens"' "$K"; then
+  if command -v node >/dev/null && K="$K" node -e '
+    const fs = require("fs"), f = process.env.K, l = JSON.parse(fs.readFileSync(f, "utf8"));
+    let done = false;
+    (function walk(n) {
+      const i = (n.children ?? []).findIndex((c) => c.type === "block" && c.content?.mod === "k-attach");
+      if (i >= 0 && !done) { n.children.splice(i, 0, { id: "lens", type: "block", content: { mod: "k-lens" }, size: { px: 90 } }); done = true; }
+      else (n.children ?? []).forEach(walk);
+    })(l);
+    if (!done) process.exit(1);
+    fs.writeFileSync(f, JSON.stringify(l, null, 2) + "\n");'; then echo "layout: k-main 的 Attach 左邊放 k-lens(Capture)"
+  else echo "layout: k-lens 沒放進 k-main(找不到 k-attach 或沒有 node)" >&2; fi
 fi
 # k-pick 的快捷鍵 ctrl-f12(對話框開著時只能用快捷鍵開,點標題列的準心會先關掉對話框)。已綁別的就不動。
 KJ=$H/keys.json

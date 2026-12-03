@@ -20,6 +20,7 @@ Right-clicking the character opens the same window for its Space. A Space on ano
 - A speech bubble with the line, and "還有 N 個也做完了" when more than one finished.
 - The character pops in, waves, and talks: the agent's own sound file (`state … --voice`), else the state's voice file, else a text-to-speech command if you set one, else a babble made from the line (the webview has no text-to-speech).
 - Below: a text box. Enter sends the text to that terminal (`hc send`).
+- With k-lens installed, a 🔍 in the top line: capture part of the screen and mark it up; the PNG's path goes into the text box (copied to the terminal's machine first when it is another one), for you to add a question and send.
 
 ## How it behaves
 

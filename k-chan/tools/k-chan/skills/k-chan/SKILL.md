@@ -12,7 +12,7 @@ k-chan 是桌面上的一隻角色(herdr-essentials 的 `k-chan`),跟著 herdr-c
 
 ```bash
 node ${CLAUDE_PLUGIN_ROOT}/watch.mjs states                         # 這隻角色有哪些狀態
-node ${CLAUDE_PLUGIN_ROOT}/watch.mjs state <名字> [--line "一句話"]  # 切過去
+node ${CLAUDE_PLUGIN_ROOT}/watch.mjs state <名字> [--line "一句話"] [--voice 錄好的.mp3]  # 切過去(--voice:你能產生語音時,用它說這句)
 node ${CLAUDE_PLUGIN_ROOT}/watch.mjs state --clear                  # 回到跟著 herdr-core
 ```
 
@@ -46,7 +46,7 @@ node ${CLAUDE_PLUGIN_ROOT}/watch.mjs state --clear                  # 回到跟�
 ```bash
 node ${CLAUDE_PLUGIN_ROOT}/watch.mjs get                 # 先看現況(JSON:背景、透明度、每個狀態)
 node ${CLAUDE_PLUGIN_ROOT}/watch.mjs set --background "#dbeafe" --bg-opacity 70 --char-opacity 100 --fade-behind off
-node ${CLAUDE_PLUGIN_ROOT}/watch.mjs set-state testing --describe "跑測試時" --popup off --lines '{name} 在跑測試…\n測試跑起來囉'
+node ${CLAUDE_PLUGIN_ROOT}/watch.mjs set-state testing --describe "跑測試時" --popup off --notify off --lines '{name} 在跑測試…\n測試跑起來囉'
 node ${CLAUDE_PLUGIN_ROOT}/watch.mjs set-state testing --anim ./art/testing.webp --frames 8 --fps 12   # 動作:.webp/.png/.gif
 node ${CLAUDE_PLUGIN_ROOT}/watch.mjs set-state done --voice ./art/done.ogg                          # 聲音:.ogg/.wav/.mp3/.m4a
 node ${CLAUDE_PLUGIN_ROOT}/watch.mjs set-state testing --unset anim     # 改回預設圖 / 預設說話聲(voice)

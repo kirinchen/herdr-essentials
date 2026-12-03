@@ -35,7 +35,7 @@ Right-clicking the character opens the same window for its Space. A Space on ano
 - **k-float**: the helper must be built (`./install.sh` does it).
 
 ```sh
-node <App home>/tools/k-chan/watch.mjs start     # background; stop / run (foreground) / show NAME (try it once)
+node <App home>/tools/k-chan/watch.mjs start     # background; stop / run (foreground) / show NAME [--space ID] (try it once)
 ```
 
 ## Your character

@@ -7,7 +7,7 @@
 //   watch.mjs start            run in the background (no-op if one is running); prints started|running
 //   watch.mjs run              run here, in the foreground
 //   watch.mjs stop             stop the background one
-//   watch.mjs show [NAME [ADDRESS]]   pop up once as if NAME had just finished (to try it; no terminal)
+//   watch.mjs show [NAME [ADDRESS]] [--space ID]   pop up once as if NAME had just finished (to try it; no terminal)
 //   watch.mjs states           the states this character has (what an agent may say)
 //   watch.mjs state NAME [--line TEXT] [--terminal T]   put this terminal in one of them for a while
 //   watch.mjs state --clear [--terminal T]               back to following herdr-core
@@ -660,9 +660,12 @@ if (cmd === "run") {
   if (pid) { process.kill(pid); console.log("stopped"); } else console.log("not running");
   try { fs.unlinkSync(PID); } catch {}
 } else if (cmd === "show") {
-  const name = rest[0] || "my-app";
-  const cfg = config();                                        // with the look of the Space this folder is in
-  await show({ address: rest[1] || "t0", name, _space: L.spaceAt(process.cwd(), cfg.spaces, WIN) }, "working", "done");
+  const o = opts(rest), cfg = config();
+  // With the look of --space (a Space on another machine has no folder here), else the one this folder is in.
+  const id = o.space || L.spaceAt(process.cwd(), cfg.spaces, WIN);
+  if (o.space && !cfg.spaces?.[id]) { console.error(`k-chan: no Space ${id} in config (spaces lists them)`); process.exit(2); }
+  const name = o._[0] || cfg.spaces?.[id]?.name || "my-app";
+  await show({ address: o._[1] || "t0", name, _space: id }, "working", "done");
   console.log("shown");
 } else if (cmd === "states") {
   const { def } = hereLook();
@@ -683,7 +686,7 @@ if (cmd === "run") {
   writeJSON(path.join(REQ, safeName(terminal) + ".json"), o.clear ? { terminal, clear: true } : { terminal, state: name, line: o.line || null });
   console.log(`k-chan: ${terminal} → ${o.clear ? "(follows herdr-core again)" : name}${watching() ? "" : "  (the watcher is not running; it takes effect once it starts)"}`);
 } else {
-  console.error("usage: watch.mjs start|run|stop|show [NAME [ADDRESS]]|states|state NAME [--line TEXT] [--terminal T]|state --clear\n" +
+  console.error("usage: watch.mjs start|run|stop|show [NAME [ADDRESS]] [--space ID]|states|state NAME [--line TEXT] [--terminal T]|state --clear\n" +
     "       watch.mjs enable|disable --space ID [--name NAME] [--path FOLDER]|config [--space ID [--name NAME] [--path FOLDER]]|spaces");
   process.exit(2);
 }

@@ -45,6 +45,7 @@ const PAGE_API: &str = r#"
     collapsed: !!window.__floatCollapsed,
     _fns: [],
     _cfns: [],
+    _dfns: [],
     send(value) { window.ipc.postMessage(JSON.stringify(value === undefined ? null : value)); },
     onData(fn) { this._fns.push(fn); if (this.data !== undefined) fn(this.data); },
     close() { ctl("close"); },
@@ -64,6 +65,10 @@ const PAGE_API: &str = r#"
       this.collapsed = value;
       for (const fn of this._cfns) { try { fn(value); } catch (e) { console.error(e); } }
     },
+    // fn({ dx, dy }) while the person drags the window (dx / dy: the last step, logical pixels), then
+    // fn(null) once they let go.
+    onDrag(fn) { this._dfns.push(fn); },
+    __drag(step) { for (const fn of this._dfns) { try { fn(step); } catch (e) { console.error(e); } } },
     __data(value) { this.data = value; for (const fn of this._fns) { try { fn(value); } catch (e) { console.error(e); } } },
   };
   // Without the system's frame the page is the whole window: elements marked data-float-drag move it,
@@ -432,6 +437,8 @@ struct Float {
     minimize_asked: Option<Instant>,
     /// Sliding to a place the spec gave (`glide_ms`).
     glide: Option<Glide>,
+    /// Where the person's drag last put it (for the page's onDrag steps).
+    drag_at: Option<(f64, f64)>,
 }
 
 fn main() {
@@ -802,6 +809,11 @@ fn run(dir: &Path) -> Result<(), String> {
                     if let Some(f) = floats.get_mut(&window_id) {
                         if f.glide.is_none() {
                             f.moved = Some(Instant::now());
+                            if let Some((x, y)) = position_now(f) {
+                                let (dx, dy) = f.drag_at.map_or((0.0, 0.0), |(px, py)| (x - px, y - py));
+                                f.drag_at = Some((x, y));
+                                let _ = f.webview.evaluate_script(&format!("window.float && window.float.__drag({{dx:{dx},dy:{dy}}})"));
+                            }
                         }
                     }
                 }
@@ -980,6 +992,7 @@ fn open(
         warned: false,
         minimize_asked: None,
         glide: None,
+        drag_at: None,
         focus_pending: spec.focus,
     })
 }
@@ -1439,6 +1452,8 @@ fn settle(dir: &Path, f: &mut Float) {
     let mut changed = false;
     if f.moved.is_some_and(|t| t.elapsed() >= SETTLE) {
         f.moved = None;
+        f.drag_at = None;
+        let _ = f.webview.evaluate_script("window.float && window.float.__drag(null)");
         if let Some((x, y)) = position_now(f) {
             if (Some(x), Some(y)) != (f.spec.x, f.spec.y) {
                 f.spec.x = Some(x);

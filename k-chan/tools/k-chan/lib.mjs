@@ -54,6 +54,7 @@ export const BUILTIN_STATES = {
   blocked: { popup: true, notify: true, describe: "在等使用者決定 / 回答" },
   done: { popup: true, notify: true, describe: "做完了,等使用者來看" },
   move: { popup: false, describe: "走路:通知時跑過去、再走回原位(往右走的圖,往左自動鏡像)" },
+  drag: { popup: false, describe: "被拖著走(往右的圖,往左自動鏡像)" },
 };
 
 /** All of a character's states by name: the four built-in ones (its own settings over them) and its own. */

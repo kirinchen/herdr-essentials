@@ -28,6 +28,8 @@
   @keyframes wave { from { transform: rotate(-12deg); } to { transform: rotate(18deg); } }
   .bob { animation: bob 2.4s ease-in-out infinite; }
   @keyframes bob { 50% { transform: translateY(-3px); } }
+  .dangle { transform-origin: 50% 0; animation: dangle .5s ease-in-out infinite alternate; }   /* dragged, no drag art */
+  @keyframes dangle { from { transform: rotate(-7deg); } to { transform: rotate(7deg); } }
   .walk { animation: walk .32s ease-in-out infinite; }      /* the placeholder walking: a quick hop */
   @keyframes walk { 50% { transform: translateY(-7px) rotate(3deg); } }
   .char .anim { display: block; background-repeat: no-repeat; image-rendering: auto; }
@@ -48,7 +50,7 @@
 <script>
 // The watcher (k-chan/tools/k-chan/watch.mjs) sends data { seq, state, name, address, line, more,
 // voice (data: URL or null), anim, via: { state, exitAfter, anim } | null, volume, muted,
-// moving: { anim, mirror } | null }. moving: the window is walking (notify); play the move anim,
+// moving: { anim, mirror } | null, drag: anim | null }. drag: played while you drag the window. moving: the window is walking (notify); play the move anim,
 // mirrored when walking left.
 // anim is { src, loop, frames?, fps?, frameWidth?, frameHeight? }: a sprite sheet when it has
 // frames (left to right, then the next row), else an image that animates by itself.
@@ -123,12 +125,12 @@ function speak(d) {
 
 // ---- 2D animation: plays a state's anim (or the placeholder drawing when it has none)
 let animRun = 0;                                            // bumped to stop the one playing
-function play(a, { once = false, exitAfter = null, waving = false, onEnd = null, walking = false, hop = false, mirror = false } = {}) {
+function play(a, { once = false, exitAfter = null, waving = false, onEnd = null, walking = false, hop = false, mirror = false, dangle = false } = {}) {
   const run = ++animRun;
   const box = $("char");
   box.style.scale = mirror ? "-1 1" : "";                   // walk art faces right; left is its mirror
   const end = (secs) => { if (once && onEnd) setTimeout(() => { if (run === animRun) onEnd(); }, secs * 1000); };
-  const drawing = () => { box.innerHTML = chara(waving); if (walking) box.firstElementChild.setAttribute("class", "walk"); };
+  const drawing = () => { box.innerHTML = chara(waving); if (walking || dangle) box.firstElementChild.setAttribute("class", dangle ? "dangle" : "walk"); };
   if (!a || !a.src) { drawing(); end(exitAfter || 1.5); return; }
   const img = new Image();
   img.onerror = () => { if (run === animRun) { drawing(); end(exitAfter || 1.5); } };
@@ -136,7 +138,7 @@ function play(a, { once = false, exitAfter = null, waving = false, onEnd = null,
     if (run !== animRun) return;
     box.textContent = "";
     if (!a.frames) {                                        // animates by itself
-      img.className = "anim" + (hop ? " walk" : ""); box.append(img);
+      img.className = "anim" + (hop ? " walk" : dangle ? " dangle" : ""); box.append(img);
       end(exitAfter || 1.5);
       return;
     }
@@ -145,7 +147,7 @@ function play(a, { once = false, exitAfter = null, waving = false, onEnd = null,
     const cols = Math.max(1, Math.floor(img.naturalWidth / fw));
     const k = Math.min(240 / fw, 196 / fh);                 // fit the character area, keep the shape
     const el = document.createElement("div");
-    el.className = "anim" + (hop ? " walk" : "");          // hop: no walk art, hop along
+    el.className = "anim" + (hop ? " walk" : dangle ? " dangle" : "");   // no walk / drag art: hop / swing
     el.style.width = fw * k + "px"; el.style.height = fh * k + "px";
     el.style.backgroundImage = "url(" + JSON.stringify(a.src) + ")";
     el.style.backgroundSize = img.naturalWidth * k + "px " + img.naturalHeight * k + "px";
@@ -198,6 +200,16 @@ float.onData((d) => {
   }
 });
 float.onCollapsed((c) => document.body.classList.toggle("collapsed", !!c));
+// Dragged: the drag anim (facing the way it goes; the art faces right), else the state's swinging.
+let dragFace = null;
+float.onDrag((step) => {
+  if (!step) { if (dragFace) { dragFace = null; lastState = showing(cur); enter(cur, false); } return; }
+  const face = Math.abs(step.dx) > 1 ? (step.dx < 0 ? "left" : "right") : dragFace || "right";
+  if (face === dragFace) return;
+  dragFace = face;
+  if (cur.drag) play(cur.drag, { mirror: face === "left" });
+  else play(cur.anim, { dangle: true });
+});
 
 // ---- what you do, back to the watcher
 $("char").addEventListener("click", () => float.send({ act: "go", address: cur.address }));

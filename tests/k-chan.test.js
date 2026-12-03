@@ -82,7 +82,7 @@ const CH = {
 };
 
 test("states: the four herdr ones and move, plus the character's own; agents may only say defined ones", () => {
-  assert.deepEqual(Object.keys(L.statesOf(CH)), ["idle", "working", "blocked", "done", "move", "busy", "testing", "cheer"]);
+  assert.deepEqual(Object.keys(L.statesOf(CH)), ["idle", "working", "blocked", "done", "move", "drag", "busy", "testing", "cheer"]);
   assert.equal(L.statesOf(null).done.popup, true);
   assert.equal(L.checkState(CH, "testing").ok, true);
   assert.equal(L.checkState(CH, "dancing").ok, false);

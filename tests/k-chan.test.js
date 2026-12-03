@@ -211,3 +211,11 @@ test("notifying: done and blocked by default; the spot is on the home's screen; 
   assert.equal(L.facing({ x: 500 }, { x: 100 }), "left");
   assert.equal(L.facing({ x: 100 }, { x: 500 }), "right");
 });
+
+test("tts: the configured command with {text} and {out} filled in, no shell; bad config is refused", () => {
+  assert.deepEqual(L.ttsArgs(["say", "-o", "{out}", "{text}"], "my-app 做完囉", "/t/a.mp3"), ["say", "-o", "/t/a.mp3", "my-app 做完囉"]);
+  assert.deepEqual(L.ttsArgs(["x", "--text={text}"], "a\nb; rm -rf /", "o"), ["x", "--text=a b; rm -rf /"], "one argument, never a shell line");
+  assert.equal(L.ttsArgs("say {text}", "hi", "o"), null);
+  assert.equal(L.ttsArgs([], "hi", "o"), null);
+  assert.equal(L.ttsArgs(["say", "{text}"], "   ", "o"), null);
+});

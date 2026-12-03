@@ -18,7 +18,7 @@ Right-clicking the character opens the same window for its Space. A Space on ano
 - One borderless, always-on-top window per Space, 260 × 340: bottom-right of the screen the first time (the next Space's goes to its left), then wherever you last dragged that Space's window. At most 3 open (`config.json` `window.max`); a new one closes the one that popped up longest ago.
 - Top line: a status dot, the terminal's name, 🔊 (mute), – (fold into a 64px round button with the character's face), ✕.
 - A speech bubble with the line, and "還有 N 個也做完了" when more than one finished.
-- The character pops in, waves, and talks: its own voice file if the character has one, otherwise a babble made from the line (the webview has no text-to-speech).
+- The character pops in, waves, and talks: the agent's own sound file (`state … --voice`), else the state's voice file, else a text-to-speech command if you set one, else a babble made from the line (the webview has no text-to-speech).
 - Below: a text box. Enter sends the text to that terminal (`hc send`).
 
 ## How it behaves
@@ -79,13 +79,23 @@ node <App home>/tools/k-chan/watch.mjs start     # background; stop / run (foreg
 
 Keep characters, animations and voices out of this repo unless their license allows it.
 
+### A real voice
+
+`config.json` `voice.tts` runs a text-to-speech program for each line (no shell; `{text}` and `{out}` are filled in; results are cached in `data/k-chan/tts/`). For example, with [edge-tts](https://github.com/rany2/edge-tts) installed (free, uses Microsoft's online voices):
+
+```json
+"voice": { "tts": { "command": ["edge-tts", "--voice", "zh-TW-HsiaoChenNeural", "--text", "{text}", "--write-media", "{out}"], "ext": "mp3" } }
+```
+
+Piper (offline) or any program that writes an audio file works the same way.
+
 ## Agents can say what they are doing
 
 An agent in a herdr-core terminal can put its terminal in one of the character's **own** states for a while (until herdr-core's status changes, or `overrideMinutes`):
 
 ```sh
 node <App home>/tools/k-chan/watch.mjs states                    # what this character has
-node <App home>/tools/k-chan/watch.mjs state testing [--line "…"] # names it doesn't define are refused
+node <App home>/tools/k-chan/watch.mjs state testing [--line "…"] [--voice say.mp3] # names it doesn't define are refused; --voice: its own recording of the line
 node <App home>/tools/k-chan/watch.mjs state --clear
 ```
 

@@ -332,3 +332,15 @@ export function travelMs(from, to) {
 
 /** Which way the character faces walking from → to (walk art faces right; left is its mirror). */
 export const facing = (from, to) => (to && from && to.x < from.x ? "left" : "right");
+
+// ---- a real voice: a text-to-speech command from config.json voice.tts
+/**
+ * The command line for config `voice.tts.command` (an array: program, then arguments; `{text}` and
+ * `{out}` are filled in, no shell). null when it isn't a usable array of strings.
+ */
+export function ttsArgs(command, text, out) {
+  if (!Array.isArray(command) || !command.length || !command.every((a) => typeof a === "string" && a.length < 500)) return null;
+  const t = String(text || "").replace(/[\u0000-\u001f]/g, " ").trim().slice(0, 300);
+  if (!t) return null;
+  return command.map((a) => a.split("{text}").join(t).split("{out}").join(out));
+}

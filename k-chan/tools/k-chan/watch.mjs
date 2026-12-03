@@ -9,7 +9,7 @@
 //   watch.mjs stop             stop the background one
 //   watch.mjs show [NAME [ADDRESS]] [--space ID]   pop up once as if NAME had just finished (to try it; no terminal)
 //   watch.mjs states           the states this character has (what an agent may say)
-//   watch.mjs state NAME [--line TEXT] [--terminal T]   put this terminal in one of them for a while
+//   watch.mjs state NAME [--line TEXT] [--voice FILE] [--terminal T]   put this terminal in one of them for a while
 //   watch.mjs state --clear [--terminal T]               back to following herdr-core
 //   watch.mjs enable|disable --space ID [--name NAME] [--path FOLDER]   Chan on / off for a Space
 //   watch.mjs config [--space ID [--name NAME] [--path FOLDER]]         open the config window
@@ -42,6 +42,7 @@ import path from "node:path";
 import os from "node:os";
 import { fileURLToPath } from "node:url";
 import { spawn, execFile } from "node:child_process";
+import crypto from "node:crypto";
 import * as L from "./lib.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -129,6 +130,27 @@ function fileURL(dir, rel) {                                 // a data: URL, sin
     return `data:${MIME[path.extname(p).toLowerCase()] || "application/octet-stream"};base64,${buf.toString("base64")}`;
   } catch { log("file missing:", p); return null; }
 }
+// What the character says out loud: an agent's own file (`state … --voice`), else the state's voice
+// files, else a text-to-speech command (config.json voice.tts: { command: [prog, …args with {text} /
+// {out}], ext: "mp3" }, cached under tts/), else null (the page babbles).
+async function voiceFor(cfg, def, state, text, agentVoice) {
+  if (agentVoice) { const v = fileURL(path.dirname(agentVoice), path.basename(agentVoice)); if (v) return v; }
+  const own = fileURL(def?.states?.[state]?._dirs?.voice, L.pickVoice(state, def));
+  if (own) return own;
+  const tts = cfg.voice?.tts;
+  if (!tts?.command) return null;
+  const dir = path.join(D, "tts");
+  const ext = /^[a-z0-9]{2,4}$/.test(tts.ext || "") ? tts.ext : "mp3";
+  const out = path.join(dir, crypto.createHash("sha1").update(JSON.stringify([tts.command, text])).digest("hex").slice(0, 20) + "." + ext);
+  if (!fs.existsSync(out)) {
+    const args = L.ttsArgs(tts.command, text, out);
+    if (!args) { log("voice.tts.command: expected [program, ...arguments] with {text} and {out}"); return null; }
+    fs.mkdirSync(dir, { recursive: true });
+    const r = await run(args[0], args.slice(1));
+    if (!r.ok || !fs.existsSync(out)) { log("tts failed:", r.stderr.trim().slice(0, 200)); return null; }
+  }
+  return fileURL(dir, path.basename(out));
+}
 function animData(def, state) {                              // the state's animation, with its file inlined
   const a = L.animOf(state, def);
   const src = a && fileURL(def?.states?.[state]?._dirs?.anim, a.file);
@@ -158,7 +180,7 @@ async function screenSize() {
  * Shows terminal t in state `to` (it was in `from`). `reopen`: pop up, wave and speak; otherwise
  * only change what the open window shows (nothing happens when it is closed).
  */
-async function show(t, from, to, { reopen = true, line = null, moving, goto = null, trip = true } = {}) {
+async function show(t, from, to, { reopen = true, line = null, voice = null, moving, goto = null, trip = true } = {}) {
   const key = t._space ?? null;
   const wname = L.windowName(key);
   const SPEC = specOf(wname);
@@ -184,11 +206,12 @@ async function show(t, from, to, { reopen = true, line = null, moving, goto = nu
   const seq = w.seq;
   const spLook = L.lookOfSpace(sp);
   if (moving === undefined) moving = w.trip && w.trip.phase !== "stay" ? w.trip.dir : null;   // still walking
+  const said = line || L.pickLine(to, name, def);
   const data = {
     seq, state: to, name, address: t.address,
-    line: line || L.pickLine(to, name, def),
+    line: said,
     more: to === "done" && others.length ? `還有 ${others.length} 個也做完了` : "",
-    voice: muted || !reopen ? null : fileURL(def?.states?.[to]?._dirs?.voice, L.pickVoice(to, def)),
+    voice: muted || !reopen ? null : await voiceFor(cfg, def, to, said, voice),
     anim: animData(def, to),
     via: tr ? { state: tr.via, exitAfter: tr.exitAfter, anim: animData(def, tr.via) } : null,
     bg: L.rgbaOf(spLook.background, ALPHA ? spLook.bgOpacity : 1),   // the Space's background, half clear
@@ -352,8 +375,9 @@ async function evaluateNow() {
     const from = eff.get(a);
     eff.set(a, to);
     if (from === undefined || from === to) continue;         // first sight only seeds
-    const line = overrides.get(a)?.state === to ? overrides.get(a).line : null;
-    if (L.popsUp(def, from, to)) await show(terms.get(a), from, to, { line });
+    const mine = overrides.get(a)?.state === to ? overrides.get(a) : null;   // what the agent said with it
+    const line = mine?.line || null, voice = mine?.voice || null;
+    if (L.popsUp(def, from, to)) await show(terms.get(a), from, to, { line, voice });
     else if (shownIn(a)) await show(terms.get(a), from, to, { reopen: false, line });
   }
 }
@@ -373,7 +397,8 @@ function readRequests() {
     if (r?.ui) { ui.push(r); continue; }
     if (!r?.terminal) continue;
     if (r.clear) overrides.delete(r.terminal);
-    else if (r.state) overrides.set(r.terminal, { state: String(r.state), line: r.line ? String(r.line).slice(0, 200) : null, t: Date.now() });
+    else if (r.state) overrides.set(r.terminal, { state: String(r.state), line: r.line ? String(r.line).slice(0, 200) : null,
+      voice: typeof r.voice === "string" && r.voice.startsWith(path.join(D, "agent-voice") + path.sep) ? r.voice : null, t: Date.now() });
     changed = true;
     log("state", r.terminal, r.clear ? "(clear)" : r.state);
   }
@@ -775,12 +800,22 @@ if (cmd === "run") {
   if (!terminal) { console.error("k-chan: which terminal? Run this inside a herdr-core terminal, or add --terminal T"); process.exit(2); }
   const name = o._[0];
   if (!o.clear) {
-    if (!name) { console.error("usage: watch.mjs state NAME [--line TEXT] | state --clear"); process.exit(2); }
+    if (!name) { console.error("usage: watch.mjs state NAME [--line TEXT] [--voice FILE] | state --clear"); process.exit(2); }
     const { def } = hereLook();
     const c = L.checkState(def, name);
     if (!c.ok) { console.error(`k-chan: this character has no state "${name}". It has: ${c.names.join(", ")}`); process.exit(1); }
   }
-  writeJSON(path.join(REQ, safeName(terminal) + ".json"), o.clear ? { terminal, clear: true } : { terminal, state: name, line: o.line || null });
+  // --voice: a sound file of the agent's own to say it with (copied: the agent may delete its file).
+  let voice = null;
+  if (!o.clear && o.voice) {
+    const ext = path.extname(o.voice).toLowerCase();
+    let size = -1; try { size = fs.statSync(o.voice).size; } catch {}
+    if (!UPLOAD.voice.includes(ext) || size <= 0 || size > MAX_FILE) { console.error(`k-chan: --voice wants an ${UPLOAD.voice.join(" / ")} file up to 4 MB`); process.exit(2); }
+    voice = path.join(D, "agent-voice", safeName(terminal) + ext);
+    fs.mkdirSync(path.dirname(voice), { recursive: true });
+    fs.copyFileSync(o.voice, voice);
+  }
+  writeJSON(path.join(REQ, safeName(terminal) + ".json"), o.clear ? { terminal, clear: true } : { terminal, state: name, line: o.line || null, voice });
   console.log(`k-chan: ${terminal} → ${o.clear ? "(follows herdr-core again)" : name}${watching() ? "" : "  (the watcher is not running; it takes effect once it starts)"}`);
 } else {
   console.error("usage: watch.mjs start|run|stop|show [NAME [ADDRESS]] [--space ID]|states|state NAME [--line TEXT] [--terminal T]|state --clear\n" +

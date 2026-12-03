@@ -24,6 +24,7 @@ Right-clicking the character opens the same window for its Space. A Space on ano
 ## How it behaves
 
 - Already-done terminals stay quiet when the watcher starts; only new finishes pop up.
+- **Notify states** (built in: `done` and `blocked`; the config window's 通知 box, `set-state NAME --notify on|off`): the window walks from its place to the top middle of that screen (`config.json` `notify.place`: `top` | `center`), stays `notify.seconds` (6), shows idle and walks back. Walking plays the state `move` (art facing right; walking left mirrors it); a character without one hops along. Drag it during the walk and it stays where you put it.
 - Click the character: Herdr shows that agent (`herdr-app do agent.focus`) and the window goes.
 - Look at the terminal some other way (its status goes done → idle) and the window goes by itself.
 - Drag the character to move the window (a release without moving is a click).

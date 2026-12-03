@@ -16,7 +16,7 @@
 //   watch.mjs spaces           the Spaces k-chan knows (JSON)
 //   watch.mjs get [--space ID]                  this folder's Space: look and states (JSON)
 //   watch.mjs set [--space ID] [--background #hex] [--bg-opacity 0-100] [--char-opacity 10-100] [--fade-behind on|off]
-//   watch.mjs set-state NAME [--space ID] [--describe T] [--popup on|off] [--lines "a\nb"]
+//   watch.mjs set-state NAME [--space ID] [--describe T] [--popup on|off] [--notify on|off] [--lines "a\nb"]
 //                       [--anim FILE [--frames N] [--fps N]] [--voice FILE] [--unset anim|voice] [--remove]
 //                              change them (what the config window does; the k-chan skill tells agents how)
 //
@@ -158,7 +158,7 @@ async function screenSize() {
  * Shows terminal t in state `to` (it was in `from`). `reopen`: pop up, wave and speak; otherwise
  * only change what the open window shows (nothing happens when it is closed).
  */
-async function show(t, from, to, { reopen = true, line = null } = {}) {
+async function show(t, from, to, { reopen = true, line = null, moving, goto = null, trip = true } = {}) {
   const key = t._space ?? null;
   const wname = L.windowName(key);
   const SPEC = specOf(wname);
@@ -183,6 +183,7 @@ async function show(t, from, to, { reopen = true, line = null } = {}) {
   if (reopen) { w.seq = Date.now(); w.at = w.seq; }
   const seq = w.seq;
   const spLook = L.lookOfSpace(sp);
+  if (moving === undefined) moving = w.trip && w.trip.phase !== "stay" ? w.trip.dir : null;   // still walking
   const data = {
     seq, state: to, name, address: t.address,
     line: line || L.pickLine(to, name, def),
@@ -195,24 +196,81 @@ async function show(t, from, to, { reopen = true, line = null } = {}) {
     charOpacity: spLook.charOpacity,
     volume: Number.isFinite(cfg.voice?.volume) ? cfg.voice.volume : 0.8,
     muted,
+    // walking: the move anim; a character without one hops along in the state's own
+    moving: moving ? (animData(def, "move") ? { anim: animData(def, "move"), mirror: moving === "left" }
+      : { anim: animData(def, to), mirror: false, hop: true }) : null,
   };
   const place = old ? null : readJSON(placeOf(key)) || L.stackPlace(L.cornerPlace(await screenSize()),
     [...wins.values()].filter((o) => o.key !== key).map((o) => readJSON(specOf(o.name))));
   const html = fs.readFileSync(path.join(HERE, "page.html"), "utf8");
   const look = { ...(cfg.window || {}), ...(ALPHA ? {} : { opacity: Math.max(0.1, spLook.bgOpacity) }),
     behindOpacity: spLook.fadeBehind ? cfg.window?.behindOpacity ?? L.BEHIND_OPACITY : null };
-  writeJSON(SPEC, L.nextSpec(old, { html, data, place, look, reopen, transparent: ALPHA }));
+  const spec = L.nextSpec(old, { html, data, place, look, reopen, transparent: ALPHA });
+  if (goto) Object.assign(spec, { x: goto.x, y: goto.y, glideMs: goto.ms });   // k-float slides there
+  else delete spec.glideMs;
+  writeJSON(SPEC, spec);
   w.shown = t.address;
   w.previewing = t.address === PREVIEW;
   if (reopen) {
     const r = await run(KFLOAT, ["start", FD]);
     if (!r.ok) log("k-float start failed:", r.stderr.trim(), "(is the helper built? ./install.sh)");
   }
-  log(reopen ? "show" : "update", t.address, name, `${from} → ${to}`);
+  log(reopen ? "show" : goto ? "walk" : "update", t.address, name, `${from} → ${to}`);
+  if (reopen && trip && DAEMON && L.isNotify(def, to)) startTrip(w, t, to, spec, !old);
+  return spec;
+}
+
+// ---------------------------------------------------------------- notifying: walk out, stay, walk back
+// A notify state (done / blocked by default) sends the window from its place to where you'll see it
+// (config.notify.place: "top" | "center"), keeps it there config.notify.seconds (6), then shows idle
+// and walks back. k-float slides the window (glideMs) and says `arrived`; walking plays the "move" state.
+let DAEMON = false;                                          // only the running watcher walks (it hears `arrived`)
+function cancelTrip(w) {
+  if (w?.trip?.timer) clearTimeout(w.trip.timer);
+  if (w) w.trip = null;
+}
+function startTrip(w, t, state, spec, fresh) {
+  const home = w.trip?.home || (Number.isFinite(spec.x) && Number.isFinite(spec.y) ? { x: spec.x, y: spec.y } : null);
+  cancelTrip(w);
+  w.trip = { phase: "wait", t, state, home, spot: null, dir: null, timer: null };
+  // A new window first opens where it lives (and a k-float just started has yet to write
+  // screens.json): give it a moment before walking off.
+  w.trip.timer = setTimeout(() => {
+    const tr = w.trip;
+    if (!tr || tr.phase !== "wait") return;
+    tr.spot = L.notifySpot(readJSON(path.join(FD, "screens.json")), home, config().notify?.place);
+    const ms = L.travelMs(home, tr.spot);
+    log("notify", t.address, state, home ? `${home.x},${home.y}` : "-", tr.spot ? `→ ${tr.spot.x},${tr.spot.y}` : "(no screens)", ms ? `${ms} ms` : "stays");
+    if (!ms) { w.trip = null; return; }                      // no place known, or already there
+    walk(w, "out", state, tr.spot, ms, L.facing(home, tr.spot));
+  }, fresh ? 1200 : 0);
+}
+async function walk(w, phase, state, to, ms, dir) {
+  const tr = w.trip;
+  if (!tr) return;
+  Object.assign(tr, { phase, dir });
+  await show(tr.t, state, state, { reopen: false, moving: dir, goto: { ...to, ms }, trip: false });
+  clearTimeout(tr.timer);
+  tr.timer = setTimeout(() => arrived(w), ms + 1500);         // in case `arrived` never comes
+}
+async function arrived(w) {
+  const tr = w?.trip;
+  if (!tr) return;
+  clearTimeout(tr.timer);
+  if (tr.phase === "out") {
+    tr.phase = "stay"; tr.dir = null;
+    await show(tr.t, tr.state, tr.state, { reopen: false, moving: null, trip: false });
+    const secs = Number(config().notify?.seconds) || 6;
+    tr.timer = setTimeout(() => walk(w, "back", "idle", tr.home, L.travelMs(tr.spot, tr.home), L.facing(tr.spot, tr.home)), secs * 1000);
+  } else if (tr.phase === "back") {
+    w.trip = null;
+    await show(tr.t, "idle", "idle", { reopen: false, moving: null, trip: false });
+  }
 }
 
 function dismiss(key) {
   const w = winOf(key);
+  cancelTrip(w);
   wins.delete(key ?? null);
   try { fs.unlinkSync(specOf(w?.name || L.windowName(key))); } catch {}
 }
@@ -236,12 +294,16 @@ function readEvents(file) {
 }
 
 async function onEvent(key, e) {
-  if (e.type === "moved" || e.type === "collapsed" || e.type === "expanded") {
+  if (e.type === "arrived") {
+    await arrived(winOf(key));
+  } else if (e.type === "moved" || e.type === "collapsed" || e.type === "expanded") {
+    if (e.type === "moved") cancelTrip(winOf(key));          // the person put it somewhere: stay there
     if (Number.isFinite(e.x) && Number.isFinite(e.y)) {
       fs.mkdirSync(path.join(D, "places"), { recursive: true });
       writeJSON(placeOf(key), { x: e.x, y: e.y });
     }
   } else if (e.type === "closed") {
+    cancelTrip(winOf(key));
     wins.delete(key);
   } else if (e.type === "message" && e.data) {
     const m = e.data;
@@ -331,7 +393,7 @@ function configData(spaceId) {
   const states = Object.entries(L.statesOf(def)).map(([name, v]) => {
     const a = L.animOf(name, def);
     return {
-      name, builtin: !!v.builtin, describe: v.describe || "", popup: !!v.popup,
+      name, builtin: !!v.builtin, describe: v.describe || "", popup: !!v.popup, notify: !!v.notify,
       anim: a ? { file: path.basename(a.file), frames: a.frames || 1, fps: a.fps || 12 } : null,
       voice: Array.isArray(v.voice) && v.voice.length ? path.basename(String(v.voice[0])) : null,
       lines: Array.isArray(v.lines) ? v.lines.join("\n") : "",
@@ -401,6 +463,7 @@ function applyConfig(m) {
         const cur = { ...(sp.states[name] || {}) };
         if (typeof st.describe === "string") cur.describe = st.describe.slice(0, 200);
         if (typeof st.popup === "boolean") cur.popup = st.popup;
+        if (typeof st.notify === "boolean") cur.notify = st.notify;
         if (typeof st.lines === "string") {
           const lines = st.lines.split("\n").map((l) => l.trim()).filter(Boolean).slice(0, 20).map((l) => l.slice(0, 200));
           if (lines.length) cur.lines = lines; else delete cur.lines;
@@ -542,6 +605,7 @@ function follow() {                                          // hc events: any c
 }
 
 async function main() {
+  DAEMON = true;
   fs.mkdirSync(D, { recursive: true });
   fs.writeFileSync(path.join(D, "watch.pid"), String(process.pid));
   try { evOffset[CONF_EVENTS] = fs.statSync(CONF_EVENTS).size; } catch {}
@@ -582,7 +646,7 @@ function opts(args) {
     if (a === "--clear") o.clear = true;
     else if (["--remove"].includes(a)) o[a.slice(2)] = true;
     else if (["--line", "--terminal", "--space", "--name", "--path", "--background", "--bg-opacity", "--char-opacity",
-      "--fade-behind", "--describe", "--popup", "--lines", "--anim", "--frames", "--fps", "--voice", "--unset"].includes(a)) o[a.slice(2)] = args[++i];
+      "--fade-behind", "--describe", "--popup", "--notify", "--lines", "--anim", "--frames", "--fps", "--voice", "--unset"].includes(a)) o[a.slice(2)] = args[++i];
     else o._.push(a);
   }
   return o;
@@ -640,7 +704,7 @@ if (cmd === "run") {
   if (cmd === "get") {
     const d = configData(id);
     console.log(JSON.stringify({ space: id, name: cfg.spaces[id].name || id, ...d.cfg, character: d.character,
-      states: d.states.map(({ name, builtin, describe, popup, anim, voice, lines }) => ({ name, builtin, describe, popup, anim, voice, lines: lines ? lines.split("\n") : [] })) }, null, 2));
+      states: d.states.map(({ name, builtin, describe, popup, notify, anim, voice, lines }) => ({ name, builtin, describe, popup, notify, anim, voice, lines: lines ? lines.split("\n") : [] })) }, null, 2));
     process.exit(0);
   }
   const onOff = (v, flag) => (v === undefined ? undefined : v === "on" ? true : v === "off" ? false : fail(`${flag} takes on or off`));
@@ -657,7 +721,7 @@ if (cmd === "run") {
       charOpacity: pct(o["char-opacity"], "--char-opacity", 0.1), fadeBehind: onOff(o["fade-behind"], "--fade-behind"), states: {} });
   } else {
     const name = o._[0];
-    if (!name || !STATE_NAME.test(name)) fail("usage: watch.mjs set-state NAME [--describe T] [--popup on|off] [--lines \"a\\nb\"] [--anim FILE [--frames N] [--fps N]] [--voice FILE] [--unset anim|voice] [--remove]", 2);
+    if (!name || !STATE_NAME.test(name)) fail("usage: watch.mjs set-state NAME [--describe T] [--popup on|off] [--notify on|off] [--lines \"a\\nb\"] [--anim FILE [--frames N] [--fps N]] [--voice FILE] [--unset anim|voice] [--remove]", 2);
     if (o.remove) {
       if (L.BUILTIN_STATES[name]) fail(`${name} is one of herdr's four states; it can be changed, not removed`);
       steps.push({ act: "save", states: {}, remove: [name] });
@@ -665,6 +729,7 @@ if (cmd === "run") {
       const st = {};
       if (o.describe !== undefined) st.describe = String(o.describe);
       if (o.popup !== undefined) st.popup = onOff(o.popup, "--popup");
+      if (o.notify !== undefined) st.notify = onOff(o.notify, "--notify");
       if (o.lines !== undefined) st.lines = String(o.lines).replace(/\\n/g, "\n");
       const frames = o.frames !== undefined ? Number(o.frames) : undefined, fps = o.fps !== undefined ? Number(o.fps) : undefined;
       if (frames !== undefined) st.frames = frames;
@@ -699,7 +764,7 @@ if (cmd === "run") {
 } else if (cmd === "states") {
   const { def } = hereLook();
   for (const [k, v] of Object.entries(L.statesOf(def))) {
-    console.log(`${k}${v.builtin ? " (herdr)" : ""}${v.popup ? " [pops up]" : ""} — ${v.describe || ""}`);
+    console.log(`${k}${v.builtin ? " (herdr)" : ""}${v.popup ? " [pops up]" : ""}${v.notify ? " [walks out to notify]" : ""} — ${v.describe || ""}`);
   }
 } else if (cmd === "state") {
   const o = opts(rest);

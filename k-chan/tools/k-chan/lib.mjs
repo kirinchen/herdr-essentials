@@ -51,8 +51,9 @@ export function labelOf(t) {
 export const BUILTIN_STATES = {
   idle: { popup: false, describe: "閒著,沒在做事" },
   working: { popup: false, describe: "正在做事" },
-  blocked: { popup: false, describe: "在等使用者決定 / 回答" },
-  done: { popup: true, describe: "做完了,等使用者來看" },
+  blocked: { popup: true, notify: true, describe: "在等使用者決定 / 回答" },
+  done: { popup: true, notify: true, describe: "做完了,等使用者來看" },
+  move: { popup: false, describe: "走路:通知時跑過去、再走回原位(往右走的圖,往左自動鏡像)" },
 };
 
 /** All of a character's states by name: the four built-in ones (its own settings over them) and its own. */
@@ -299,3 +300,33 @@ export function overLimit(wins, max) {
   const n = Math.max(1, Math.floor(max) || 1);
   return [...wins].sort((a, b) => a.at - b.at).slice(0, Math.max(0, wins.length - n + 1)).map((w) => w.key);
 }
+
+// ---- notifying: run to where you'll see it, stay a moment, go idle and walk back
+/** Whether entering this state is a notification (the window travels; built in: done, blocked). */
+export function isNotify(character, state) {
+  return !!statesOf(character)[state]?.notify;
+}
+
+/**
+ * Where a notification goes: on the screen holding the window's home (else the first screen),
+ * "top" (default: top middle) or "center". Screens are k-float's screens.json, logical pixels.
+ */
+export function notifySpot(screens, home, place = "top", w = 260, h = 340) {
+  const list = Array.isArray(screens) ? screens.filter((s) => s && [s.x, s.y, s.width, s.height].every(Number.isFinite)) : [];
+  if (!list.length) return null;
+  const cx = (home?.x ?? 0) + w / 2, cy = (home?.y ?? 0) + h / 2;
+  const s = list.find((s) => cx >= s.x && cx < s.x + s.width && cy >= s.y && cy < s.y + s.height) || list[0];
+  const x = Math.round(s.x + (s.width - w) / 2);
+  const y = place === "center" ? Math.round(s.y + (s.height - h) / 2) : Math.round(s.y + 48);
+  return { x, y };
+}
+
+/** How long the walk takes: about 1 px per ms, between 0.5 and 2.5 s. 0: already there. */
+export function travelMs(from, to) {
+  if (!from || !to) return 0;
+  const d = Math.hypot(to.x - from.x, to.y - from.y);
+  return d < 8 ? 0 : Math.round(Math.min(2500, Math.max(500, d)));
+}
+
+/** Which way the character faces walking from → to (walk art faces right; left is its mirror). */
+export const facing = (from, to) => (to && from && to.x < from.x ? "left" : "right");

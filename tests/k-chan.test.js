@@ -81,8 +81,8 @@ const CH = {
   transitions: [{ from: "*", to: "done", via: "cheer", exitAfter: 2 }, { from: "busy", to: "idle", via: "nope" }],
 };
 
-test("states: the four herdr ones plus the character's own; agents may only say defined ones", () => {
-  assert.deepEqual(Object.keys(L.statesOf(CH)), ["idle", "working", "blocked", "done", "busy", "testing", "cheer"]);
+test("states: the four herdr ones and move, plus the character's own; agents may only say defined ones", () => {
+  assert.deepEqual(Object.keys(L.statesOf(CH)), ["idle", "working", "blocked", "done", "move", "busy", "testing", "cheer"]);
   assert.equal(L.statesOf(null).done.popup, true);
   assert.equal(L.checkState(CH, "testing").ok, true);
   assert.equal(L.checkState(CH, "dancing").ok, false);
@@ -191,4 +191,23 @@ test("one window per Space: names, a free slot left of the open ones, the oldest
   assert.deepEqual(L.overLimit(wins, 3), ["a"]);
   assert.deepEqual(L.overLimit(wins, 2), ["a", "c"]);
   assert.deepEqual(L.overLimit(wins.slice(0, 1), 3), []);
+});
+
+test("notifying: done and blocked by default; the spot is on the home's screen; walks take 0.5–2.5 s", () => {
+  assert.equal(L.isNotify(null, "done"), true);
+  assert.equal(L.isNotify(null, "blocked"), true);
+  assert.equal(L.isNotify(null, "working"), false);
+  assert.equal(L.isNotify({ states: { done: { notify: false } } }, "done"), false);
+  assert.equal(L.popsUp(null, "working", "blocked"), true, "blocked pops up now too");
+  const screens = [{ x: 0, y: 0, width: 1920, height: 1080 }, { x: 1920, y: 0, width: 1280, height: 1024 }];
+  assert.deepEqual(L.notifySpot(screens, { x: 1636, y: 676 }), { x: 830, y: 48 });
+  assert.deepEqual(L.notifySpot(screens, { x: 2900, y: 600 }), { x: 2430, y: 48 });
+  assert.deepEqual(L.notifySpot(screens, { x: 100, y: 100 }, "center"), { x: 830, y: 370 });
+  assert.equal(L.notifySpot([], { x: 0, y: 0 }), null);
+  assert.equal(L.travelMs({ x: 0, y: 0 }, { x: 3, y: 4 }), 0);
+  assert.equal(L.travelMs({ x: 0, y: 0 }, { x: 100, y: 0 }), 500);
+  assert.equal(L.travelMs({ x: 0, y: 0 }, { x: 1200, y: 0 }), 1200);
+  assert.equal(L.travelMs({ x: 0, y: 0 }, { x: 9000, y: 0 }), 2500);
+  assert.equal(L.facing({ x: 500 }, { x: 100 }), "left");
+  assert.equal(L.facing({ x: 100 }, { x: 500 }), "right");
 });

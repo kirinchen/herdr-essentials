@@ -50,7 +50,7 @@
 <script>
 // The config window of the k-chan watcher (watch.mjs, openConfig). Data: { seq, space, spaces: [{ id,
 // name, path, enabled }], cfg: { enabled, background, bgOpacity, charOpacity, fadeBehind } | null, note, states: [{ name, builtin,
-// describe, popup, anim: { file, frames, fps } | null, voice, lines, own, character }] }.
+// describe, popup, notify, anim: { file, frames, fps } | null, voice, lines, own, character }] }.
 // Messages back: save, file (an upload as a data: URL), unset, preview, pick (another Space), close,
 // ask (text for the Space's agent, which changes the settings with `watch.mjs set` / `set-state`).
 // Everything from the data is shown as text, never as markup.
@@ -94,6 +94,8 @@ function stateCard(s) {
       el("span", { className: "sp" }),
       el("label", { className: "switch", title: "進到這個狀態時跳出來" },
         el("input", { type: "checkbox", checked: !!s.popup, on: { change: (e) => edit(s.name, "popup", e.target.checked) } }), "跳出"),
+      el("label", { className: "switch", title: "通知:跳出時從原位跑到畫面上方,待一下轉待命再走回去" },
+        el("input", { type: "checkbox", checked: !!s.notify, on: { change: (e) => edit(s.name, "notify", e.target.checked) } }), "通知"),
       el("button", { title: "在角色視窗試播", on: { click: () => send({ act: "preview", space: D.space, state: s.name }) } }, "▶ 預覽"),
       own && !s.builtin && !s.character ? el("button", { className: "del", title: "刪掉這個狀態", on: { click: () => { removed.push(s.name); card.remove(); msg("有未儲存的變更"); } } }, "刪除") : null),
     el("div", { className: "grid" },

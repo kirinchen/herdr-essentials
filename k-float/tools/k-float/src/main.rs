@@ -239,6 +239,9 @@ struct Spec {
     /// and its page gets the focus (an `autofocus` field too). Once done it is written back as false,
     /// so the next `true` asks again.
     focus: bool,
+    /// When a spec update changes `x` / `y`: slide there over this many milliseconds instead of
+    /// jumping (0: jump). The slide is not the person moving it: no `moved` event; `arrived` at the end.
+    glide_ms: f64,
 }
 
 impl Default for Spec {
@@ -265,8 +268,37 @@ impl Default for Spec {
             transparent: false,
             minimized: false,
             focus: false,
+            glide_ms: 0.0,
         }
     }
+}
+
+struct Glide {
+    from: (f64, f64),
+    to: (f64, f64),
+    start: Instant,
+    dur: Duration,
+}
+
+/// One step of every slide; true while some window is still sliding.
+fn glide_step(dir: &Path, floats: &mut HashMap<WindowId, Float>) -> bool {
+    let mut any = false;
+    for f in floats.values_mut() {
+        let Some(g) = &f.glide else { continue };
+        let t = (g.start.elapsed().as_secs_f64() / g.dur.as_secs_f64().max(0.001)).min(1.0);
+        let e = if t < 0.5 { 2.0 * t * t } else { 1.0 - (-2.0 * t + 2.0).powi(2) / 2.0 };  // ease in-out
+        let (x, y) = (g.from.0 + (g.to.0 - g.from.0) * e, g.from.1 + (g.to.1 - g.from.1) * e);
+        f.window.set_outer_position(LogicalPosition::new(x.round(), y.round()));
+        if t >= 1.0 {
+            let to = g.to;
+            f.glide = None;
+            f.moved = None;
+            emit(dir, &f.id, json!({ "type": "arrived", "x": to.0, "y": to.1 }));
+        } else {
+            any = true;
+        }
+    }
+    any
 }
 
 /// A screen's area in logical pixels: x, y, width, height.
@@ -398,6 +430,8 @@ struct Float {
     warned: bool,
     /// When the spec last asked to minimize / restore: the window's state lags behind for a moment.
     minimize_asked: Option<Instant>,
+    /// Sliding to a place the spec gave (`glide_ms`).
+    glide: Option<Glide>,
 }
 
 fn main() {
@@ -582,6 +616,7 @@ fn run(dir: &Path) -> Result<(), String> {
     let mut bad: HashMap<String, String> = HashMap::new();
     let mut empty_since = Instant::now();
     let mut picking = false;
+    let mut last_screens = String::new();
 
     event_loop.run(move |event, target, control_flow| {
         *control_flow = ControlFlow::Wait;
@@ -727,6 +762,14 @@ fn run(dir: &Path) -> Result<(), String> {
                         push_pick(f, picking);
                     }
                 }
+                // <dir>/screens.json: the screens in logical pixels, primary first, for mods that place windows.
+                let now_screens = json!(screens(target.available_monitors(), target.primary_monitor())
+                    .iter().map(|a| json!({ "x": a.0, "y": a.1, "width": a.2, "height": a.3 })).collect::<Vec<_>>()).to_string();
+                if now_screens != last_screens {
+                    if fs::write(dir.join("screens.json.tmp"), &now_screens).and_then(|_| fs::rename(dir.join("screens.json.tmp"), dir.join("screens.json"))).is_ok() {
+                        last_screens = now_screens;
+                    }
+                }
                 for f in floats.values_mut() {
                     settle(&dir, f);
                     sync_minimized(&dir, f);
@@ -757,7 +800,9 @@ fn run(dir: &Path) -> Result<(), String> {
                 }
                 WindowEvent::Moved(_) => {
                     if let Some(f) = floats.get_mut(&window_id) {
-                        f.moved = Some(Instant::now());
+                        if f.glide.is_none() {
+                            f.moved = Some(Instant::now());
+                        }
                     }
                 }
                 WindowEvent::Resized(_) => {
@@ -768,6 +813,10 @@ fn run(dir: &Path) -> Result<(), String> {
                 _ => {}
             },
             _ => {}
+        }
+        // Sliding windows (`glide_ms`): step about 60 times a second until they arrive.
+        if glide_step(&dir, &mut floats) && *control_flow != ControlFlow::Exit {
+            *control_flow = ControlFlow::WaitUntil(Instant::now() + Duration::from_millis(16));
         }
     });
 }
@@ -930,6 +979,7 @@ fn open(
         shown: f64::NAN,
         warned: false,
         minimize_asked: None,
+        glide: None,
         focus_pending: spec.focus,
     })
 }
@@ -948,7 +998,15 @@ fn apply(dir: &Path, f: &mut Float, spec: Spec) {
     let flipped = spec.collapsed != old.collapsed;
     if placed {
         if let (Some(x), Some(y)) = (spec.x, spec.y) {
-            f.window.set_outer_position(LogicalPosition::new(x, y));
+            match position_now(f) {
+                Some(from) if spec.glide_ms > 0.0 && !spec.collapsed && !f.window.is_minimized() => {
+                    f.glide = Some(Glide { from, to: (x, y), start: Instant::now(), dur: Duration::from_millis(spec.glide_ms.min(10_000.0) as u64) });
+                }
+                _ => {
+                    f.glide = None;
+                    f.window.set_outer_position(LogicalPosition::new(x, y));
+                }
+            }
         }
     }
     if flipped {

@@ -102,18 +102,78 @@ const safeName = (s) => String(s).replace(/[^\w.-]/g, "_");
 
 // ---------------------------------------------------------------- the character and settings
 function config() { return readJSON(path.join(D, "config.json"), {}) || {}; }
-function character(cfg) {
-  if (!cfg.character) return { dir: null, def: null };
-  const dir = path.join(D, "characters", String(cfg.character).replace(/[^\w.-]/g, ""));
-  return { dir, def: readJSON(path.join(dir, "character.json")) };
+// The character, first found of: the Space's repo (<folder>/.k-chan/character.json; a Space on another
+// machine: the copy syncRepoChars keeps in repo-cache/), the Space's `character`, config `character`.
+const REPO_CACHE = path.join(D, "repo-cache");
+const remoteOf = new Map();                                  // Space id → its machine (seen in hc ls)
+function repoDir(cfg, spaceId) {
+  const sp = spaceId ? cfg.spaces?.[spaceId] : null;
+  if (!sp?.path) return null;
+  const dir = remoteOf.has(spaceId) ? path.join(REPO_CACHE, safeName(spaceId)) : path.join(sp.path, ".k-chan");
+  return fs.existsSync(path.join(dir, "character.json")) ? dir : null;
+}
+function character(cfg, spaceId = null) {
+  const repo = repoDir(cfg, spaceId);
+  const def = repo && readJSON(path.join(repo, "character.json"));
+  if (def) return { dir: repo, def, from: "repo" };
+  const id = L.charId(spaceId && cfg.spaces?.[spaceId]?.character) || L.charId(cfg.character);
+  if (!id) return { dir: null, def: null, from: null };
+  const dir = path.join(D, "characters", id);
+  return { dir, def: readJSON(path.join(dir, "character.json")), from: id };
+}
+/** The characters in App home (characters/<id>/character.json), for the config window's list. */
+function characterIds() {
+  let names = []; try { names = fs.readdirSync(path.join(D, "characters")); } catch {}
+  return names.filter((n) => L.charId(n) && fs.existsSync(path.join(D, "characters", n, "character.json"))).sort();
+}
+
+// A Space on another machine: its repo's .k-chan/ is copied into repo-cache/<space>/ through
+// `hc exec --on <machine> -- node -e …` (bytes, which hc file read won't carry), at most once a minute;
+// only when character.json or a file's size / time changed.
+const REMOTE_READ = `const fs=require("fs"),p=require("path"),d=p.join(process.argv[1],".k-chan"),full=process.argv[2]==="1";
+let o={files:{}};try{o.json=fs.readFileSync(p.join(d,"character.json"),"utf8")}catch(e){console.log("{}");process.exit(0)}
+let n=0;const walk=r=>{for(const x of fs.readdirSync(p.join(d,r))){const rel=r?r+"/"+x:x,f=p.join(d,rel),s=fs.statSync(f);
+if(s.isDirectory()){if(rel.split("/").length<4)walk(rel)}else if(rel!=="character.json"&&s.size<=4194304&&n++<300)o.files[rel]=full?fs.readFileSync(f).toString("base64"):s.size+":"+Math.round(s.mtimeMs)}};
+walk("");console.log(JSON.stringify(o))`;
+const repoSynced = new Map();                                // Space id → when it was last checked
+async function syncRepoChars() {
+  const cfg = config(), now = Date.now();
+  for (const [id, machine] of remoteOf) {
+    const sp = cfg.spaces?.[id];
+    if (!sp?.enabled || !sp.path || now - (repoSynced.get(id) || 0) < 60000) continue;
+    repoSynced.set(id, now);
+    const read = async (full) => {
+      const r = await run(HC, ["exec", "--on", machine, "--", "node", "-e", REMOTE_READ, sp.path, full ? "1" : "0"]);
+      try { return r.ok ? JSON.parse(r.stdout) : null; } catch { return null; }
+    };
+    const dir = path.join(REPO_CACHE, safeName(id));
+    const head = await read(false);
+    if (!head) continue;                                       // unreachable: keep what we have
+    if (!head.json) { fs.rmSync(dir, { recursive: true, force: true }); continue; }
+    const sig = JSON.stringify(head);
+    if (fs.existsSync(path.join(dir, ".sig")) && fs.readFileSync(path.join(dir, ".sig"), "utf8") === sig) continue;
+    const all = await read(true);
+    if (!all?.json) continue;
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.mkdirSync(dir, { recursive: true });
+    for (const [rel, b64] of Object.entries(all.files || {})) {
+      const safe = L.safeRel(rel);
+      if (!safe || typeof b64 !== "string") continue;
+      fs.mkdirSync(path.dirname(path.join(dir, safe)), { recursive: true });
+      fs.writeFileSync(path.join(dir, safe), Buffer.from(b64, "base64"));
+    }
+    fs.writeFileSync(path.join(dir, "character.json"), all.json);
+    fs.writeFileSync(path.join(dir, ".sig"), sig);
+    log("repo character", sp.name || id, "from", machine);
+  }
 }
 const WIN = process.platform === "win32";
 const spaceDir = (id) => path.join(D, "spaces", safeName(id));
 /** What a Space shows: its own states over the character's (L.lookFor), plus its settings. */
 function lookOf(cfg, spaceId) {
-  const { dir, def } = character(cfg);
+  const { dir, def, from } = character(cfg, spaceId);
   const sp = spaceId ? cfg.spaces?.[spaceId] || null : null;
-  return { dir, sp, def: L.lookFor(def, dir, sp, spaceId ? spaceDir(spaceId) : null) };
+  return { dir, sp, from, def: L.lookFor(def, dir, sp, spaceId ? spaceDir(spaceId) : null) };
 }
 const ttlOf = (cfg) => (Number(cfg.overrideMinutes) > 0 ? cfg.overrideMinutes * 60000 : L.OVERRIDE_MS);
 const MIME = {
@@ -134,9 +194,9 @@ function fileURL(dir, rel) {                                 // a data: URL, sin
 // What the character says out loud: an agent's own file (`state … --voice`), else the state's voice
 // files, else a text-to-speech command (config.json voice.tts: { command: [prog, …args with {text} /
 // {out}], ext: "mp3" }, cached under tts/), else null (the page babbles).
-async function voiceFor(cfg, def, state, text, agentVoice) {
+async function voiceFor(cfg, def, state, text, agentVoice, recorded) {
   if (agentVoice) { const v = fileURL(path.dirname(agentVoice), path.basename(agentVoice)); if (v) return v; }
-  const own = fileURL(def?.states?.[state]?._dirs?.voice, L.pickVoice(state, def));
+  const own = recorded === undefined ? null : fileURL(def?.states?.[state]?._dirs?.voice, recorded);
   if (own) return own;
   const tts = cfg.voice?.tts;
   if (!tts?.command) return null;
@@ -207,12 +267,14 @@ async function show(t, from, to, { reopen = true, line = null, voice = null, mov
   const seq = w.seq;
   const spLook = L.lookOfSpace(sp);
   if (moving === undefined) moving = w.trip && w.trip.phase !== "stay" ? w.trip.dir : null;   // still walking
-  const said = line || L.pickLine(to, name, def);
+  // The agent's own words have no recording: TTS or babble. Else a line and, when recorded, its file.
+  const saying = line ? { line, voice: undefined } : L.pickSaying(to, name, def);
+  const said = saying.line;
   const data = {
     seq, state: to, name, address: t.address, lens: fs.existsSync(LENS),
     line: said,
     more: to === "done" && others.length ? `還有 ${others.length} 個也做完了` : "",
-    voice: muted || !reopen ? null : await voiceFor(cfg, def, to, said, voice),
+    voice: muted || !reopen ? null : await voiceFor(cfg, def, to, said, voice, saying.voice),
     anim: animData(def, to),
     via: tr ? { state: tr.via, exitAfter: tr.exitAfter, anim: animData(def, tr.via) } : null,
     bg: L.rgbaOf(spLook.background, ALPHA ? spLook.bgOpacity : 1),   // the Space's background, half clear
@@ -447,7 +509,8 @@ function configData(spaceId) {
   const cfg = config();
   const { sp, def } = lookOf(cfg, spaceId);
   const own = sp?.states || {};
-  const base = character(cfg).def;
+  const base = character(cfg, spaceId).def;
+  const from = character(cfg, spaceId).from;
   const states = Object.entries(L.statesOf(def)).map(([name, v]) => {
     const a = L.animOf(name, def);
     return {
@@ -463,6 +526,8 @@ function configData(spaceId) {
     spaces: Object.entries(cfg.spaces || {}).map(([id, x]) => ({ id, name: x.name || id, path: x.path || "", enabled: !!x.enabled })),
     cfg: sp ? { enabled: !!sp.enabled, ...L.lookOfSpace(sp) } : null,
     states, character: cfg.character || null,
+    // which character this Space shows: "repo" (its folder's .k-chan/, can't be changed here), or an id
+    from, chosen: L.charId(sp?.character) || "", characters: characterIds(),
   };
 }
 
@@ -511,6 +576,7 @@ function applyConfig(m) {
     saveSpace(id, (sp) => {
       if (typeof m.enabled === "boolean") sp.enabled = m.enabled;
       if (typeof m.fadeBehind === "boolean") sp.fadeBehind = m.fadeBehind;
+      if (typeof m.character === "string") { if (L.charId(m.character)) sp.character = m.character; else delete sp.character; }
       const color = L.colorOf(m.background);
       if (color) sp.background = color;
       if (Number.isFinite(m.bgOpacity)) { sp.bgOpacity = Math.min(1, Math.max(0, m.bgOpacity)); delete sp.opacity; }
@@ -633,6 +699,8 @@ async function refresh() {
     if (!Array.isArray(list)) list = list.terminals || [];
     const spaces = config().spaces || {};
     list = list.filter((t) => (t._space = L.spaceOf(t, spaces, WIN)));   // only Spaces with Chan on
+    for (const t of list) if (String(t.address).includes("/")) remoteOf.set(t._space, String(t.address).split("/")[0]);
+    syncRepoChars().catch((e) => log("repo character:", e.message));
     const { next, changes } = L.diffStatus(prev, list);
     prev = next;
     for (const t of list) terms.set(t.address, t);

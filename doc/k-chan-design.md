@@ -2,6 +2,8 @@
 
 > 討論中的草稿(Tide #300)。角色本身(長相、個性、聲音)由 #297 定,這份只管 **mod 的格式與互動**。
 > 這個 repo 是公開的:這裡只寫設計,角色素材與私人設定都在 App home,不進 git。
+>
+> **2026-12-03 Kirin 定:角色雙向找。** Space 的 repo 有 `.k-chan/character.json` 就用 repo 的(角色跟著 repo 走,例:game-lab = Dito、seamount = Moni),沒有才用 App home(Space 自己選的角色 → 全域角色)。個人設定(開關、背景、透明度、設定視窗改的狀態)永遠留在 App home、疊在上面;設定視窗不寫 repo。別台機器的 Space 由 watcher 經 `hc exec` 複製到 `repo-cache/`。錄好的台詞:`lines` 與 `voice` 數量相同時一一對應。
 
 ## 已定
 

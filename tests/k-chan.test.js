@@ -219,3 +219,20 @@ test("tts: the configured command with {text} and {out} filled in, no shell; bad
   assert.equal(L.ttsArgs([], "hi", "o"), null);
   assert.equal(L.ttsArgs(["say", "{text}"], "   ", "o"), null);
 });
+
+test("pickSaying: recorded lines go with their voice file; otherwise each on its own", () => {
+  const ch = { states: { done: { lines: ["a {name}", "b", "c"], voice: ["a.wav", "b.wav", "c.wav"] } } };
+  assert.deepEqual(L.pickSaying("done", "x", ch, () => 0.5), { line: "b", voice: "b.wav" });
+  assert.deepEqual(L.pickSaying("done", "x", ch, () => 0), { line: "a x", voice: "a.wav" });
+  const chime = { states: { done: { lines: ["a", "b"], voice: ["ding.ogg"] } } };
+  assert.equal(L.pickSaying("done", "x", chime, () => 0.9).voice, "ding.ogg");
+  assert.equal(L.pickSaying("idle", "x", {}, () => 0).voice, null);
+});
+
+test("charId / safeRel: only plain folder names and paths inside the folder", () => {
+  assert.equal(L.charId("moni"), "moni");
+  for (const bad of ["..", "a/b", "", null, "x".repeat(61)]) assert.equal(L.charId(bad), null);
+  assert.equal(L.safeRel("voice/done-1.wav"), "voice/done-1.wav");
+  assert.equal(L.safeRel("voice\\done.wav"), "voice/done.wav");
+  for (const bad of ["../x", "/etc/passwd", "a//b", "C:/x", "", "a/./b"]) assert.equal(L.safeRel(bad), null);
+});

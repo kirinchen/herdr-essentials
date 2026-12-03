@@ -127,6 +127,32 @@ export function pickLine(state, name, character, rand = Math.random) {
   return String(line).replaceAll("{name}", name);
 }
 
+/**
+ * What the character says on entering a state: { line, voice }. When the state's own lines and voice
+ * files come in the same number, they go together (line i is voice file i: recorded lines); else
+ * each is picked by itself (voice files that aren't the lines, e.g. a chime).
+ */
+export function pickSaying(state, name, character, rand = Math.random) {
+  const def = character?.states?.[state];
+  const lines = Array.isArray(def?.lines) ? def.lines : [], voice = Array.isArray(def?.voice) ? def.voice : [];
+  if (lines.length && lines.length === voice.length) {
+    const i = Math.floor(rand() * lines.length) % lines.length;
+    return { line: String(lines[i]).replaceAll("{name}", name), voice: voice[i] };
+  }
+  return { line: pickLine(state, name, character, rand), voice: pickVoice(state, character, rand) };
+}
+
+/** A character id as a folder name (characters/<id>/), or null. */
+export const charId = (v) => (typeof v === "string" && /^[\w.-]{1,60}$/.test(v) && !/^\.+$/.test(v) ? v : null);
+
+/** A file a repo's character lists, as a safe relative path inside its folder (no "..", no root), or null. */
+export function safeRel(rel) {
+  if (typeof rel !== "string" || !rel || rel.length > 200) return null;
+  const parts = rel.replace(/\\/g, "/").split("/");
+  if (parts.some((p) => !p || p === "." || p === "..") || /^[A-Za-z]:$/.test(parts[0])) return null;
+  return parts.join("/");
+}
+
 /** Picks one of the character's voice files for the state (relative to its folder), or null. */
 export function pickVoice(state, character, rand = Math.random) {
   const v = character?.states?.[state]?.voice;

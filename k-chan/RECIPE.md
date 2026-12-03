@@ -52,6 +52,15 @@ node <App home>/tools/k-chan/watch.mjs start     # background; stop / run (foreg
               "background": "#fdf6ff", "bgOpacity": 0.85, "charOpacity": 1, "fadeBehind": false, "states": { "testing": { "describe": "…", "anim": { "file": "anim-testing.webp", "frames": 6 } } } } } }
 ```
 
+**Which character a Space shows**, the first found of:
+
+1. **The Space's repo:** `<Space folder>/.k-chan/character.json` (same format as below; its files next to it, e.g. `.k-chan/anim/`, `.k-chan/voice/`). The character travels with the repo: every machine that pulls it gets it, and the repo's own agent can change it. A Space on another machine: the watcher copies that `.k-chan/` over (`hc exec --on <machine> -- node -e …`, needs `node` there) into `data/k-chan/repo-cache/<space>/`, checked at most once a minute. Anything in a public repo is public.
+2. **The Space's choice:** `spaces.<id>.character` (the config window's 角色 list: the folders in `characters/`).
+3. `character` in `config.json`, for every Space.
+4. The placeholder drawing.
+
+Your own settings for the Space (on/off, background, opacity, states changed in the config window) go over whichever it is, and stay in App home; the config window never writes into a repo.
+
 `spaces` is written by the Space menu and the config window; a Space's `states` go over the character's, field by field. The k-float window is see-through where the page paints nothing (k-float `transparent`): the page paints the Space's background at `bgOpacity` and the character at `charOpacity`. `fadeBehind` fades the whole window to 0.35 while the window you work in is under it. On Linux, WebKitGTK piles a half-clear page up to solid where it repaints, so there the whole window fades to `bgOpacity` instead (`K_CHAN_TRANSPARENT=1` forces the real thing). An older Space `opacity` counts as `bgOpacity`.
 
 ### Letting the Space's agent change it
@@ -76,7 +85,7 @@ node <App home>/tools/k-chan/watch.mjs start     # background; stop / run (foreg
 - `anim`: a WebP (or PNG) sprite sheet, frames left to right then the next row; or just a file name for an image that animates by itself (animated WebP). No anim: the placeholder drawing.
 - `popup`: entering the state pops the window up (built in: only `done`).
 - `transitions`: play `via` once on the way (`from: "*"` is any state), for `exitAfter` seconds or its frames.
-- `lines` (`{name}` is the terminal), `voice` (files in that folder, picked at random), `describe` (what agents read).
+- `lines` (`{name}` is the terminal), `voice` (files in that folder, picked at random), `describe` (what agents read). **Recorded lines:** when a state has as many `voice` files as `lines`, line *i* is said with file *i*. A line an agent sends (`state … --line`) is never said with a recorded file (TTS or babble instead).
 
 Keep characters, animations and voices out of this repo unless their license allows it.
 

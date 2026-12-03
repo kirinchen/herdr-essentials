@@ -270,3 +270,32 @@ export function cornerPlace(screen, w = 260, h = 340, margin = 24) {
   if (!screen || !(screen.width > w) || !(screen.height > h)) return null;
   return { x: screen.width - w - margin, y: screen.height - h - margin - 40 };
 }
+
+// ---- one character window per Space
+/** The k-float window name for a Space's character (null: no Space, e.g. `show` outside one). */
+export function windowName(space) {
+  return space ? "k-chan-w-" + String(space).replace(/[^\w.-]/g, "_") : "k-chan-w";
+}
+
+/**
+ * Where a new window goes when it has no place of its own: the base corner, else the first slot to
+ * its left (then the row above) that no open window covers.
+ */
+export function stackPlace(base, open, w = 260, h = 340, gap = 12) {
+  if (!base) return null;
+  const free = (p) => !open.some((o) => Number.isFinite(o?.x) && Number.isFinite(o?.y) && Math.abs(o.x - p.x) < w && Math.abs(o.y - p.y) < h);
+  for (let row = 0; row < 3; row++) {
+    for (let i = 0; i < 8; i++) {
+      const p = { x: base.x - i * (w + gap), y: base.y - row * (h + gap) };
+      if (p.x < 0 || p.y < 0) break;
+      if (free(p)) return p;
+    }
+  }
+  return base;
+}
+
+/** The windows to close so a new one fits under `max`: the ones popped up longest ago. */
+export function overLimit(wins, max) {
+  const n = Math.max(1, Math.floor(max) || 1);
+  return [...wins].sort((a, b) => a.at - b.at).slice(0, Math.max(0, wins.length - n + 1)).map((w) => w.key);
+}

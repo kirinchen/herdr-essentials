@@ -177,3 +177,18 @@ test("a Space's look: background and character opacity apart; an old whole-windo
   assert.equal(L.rgbaOf("#abc", 2), "rgba(170, 187, 204, 1)");
   assert.equal(L.rgbaOf("url(x)", 1), null);
 });
+
+test("one window per Space: names, a free slot left of the open ones, the oldest goes over the limit", () => {
+  assert.equal(L.windowName("back/sp1"), "k-chan-w-back_sp1");
+  assert.equal(L.windowName(null), "k-chan-w");
+  const base = { x: 1000, y: 600 };
+  assert.deepEqual(L.stackPlace(base, []), base);
+  assert.deepEqual(L.stackPlace(base, [{ x: 1000, y: 600 }]), { x: 728, y: 600 });
+  assert.deepEqual(L.stackPlace(base, [{ x: 1000, y: 600 }, { x: 728, y: 600 }]), { x: 456, y: 600 });
+  assert.deepEqual(L.stackPlace(base, [{ x: 200, y: 100 }, null]), base, "far-away and unknown windows don't count");
+  assert.equal(L.stackPlace(null, []), null);
+  const wins = [{ key: "a", at: 1 }, { key: "b", at: 3 }, { key: "c", at: 2 }];
+  assert.deepEqual(L.overLimit(wins, 3), ["a"]);
+  assert.deepEqual(L.overLimit(wins, 2), ["a", "c"]);
+  assert.deepEqual(L.overLimit(wins.slice(0, 1), 3), []);
+});

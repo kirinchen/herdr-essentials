@@ -15,7 +15,7 @@ Right-clicking the character opens the same window for its Space. A Space on ano
 
 ## What you see
 
-- A borderless, always-on-top window, 260 × 340, bottom-right of the screen the first time, then wherever you last dragged it.
+- One borderless, always-on-top window per Space, 260 × 340: bottom-right of the screen the first time (the next Space's goes to its left), then wherever you last dragged that Space's window. At most 3 open (`config.json` `window.max`); a new one closes the one that popped up longest ago.
 - Top line: a status dot, the terminal's name, 🔊 (mute), – (fold into a 64px round button with the character's face), ✕.
 - A speech bubble with the line, and "還有 N 個也做完了" when more than one finished.
 - The character pops in, waves, and talks: its own voice file if the character has one, otherwise a babble made from the line (the webview has no text-to-speech).
@@ -30,7 +30,7 @@ Right-clicking the character opens the same window for its Space. A Space on ano
 
 ## Built from
 
-- **The watcher**, `tools/k-chan/watch.mjs` (Node 18+, no packages): follows `hc events`, re-reads `hc ls --json` on every change (and every 15 s), and writes the k-float window spec `<App home>/data/k-float/windows/k-chan.json`. Reads that window's events for clicks and typing. Logic it can test without the outside world is in `lib.mjs` (`tests/k-chan.test.js`).
+- **The watcher**, `tools/k-chan/watch.mjs` (Node 18+, no packages): follows `hc events`, re-reads `hc ls --json` on every change (and every 15 s), and writes one k-float window spec per Space, `<App home>/data/k-float/windows/k-chan-w-<space>.json`. Reads those windows' events for clicks and typing. Logic it can test without the outside world is in `lib.mjs` (`tests/k-chan.test.js`).
 - **The page**, `tools/k-chan/page.html`: the placeholder character (SVG), the wave, the babble voice (WebAudio).
 - **k-float**: the helper must be built (`./install.sh` does it).
 

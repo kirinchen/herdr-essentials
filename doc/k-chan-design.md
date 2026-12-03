@@ -3041,3 +3041,21 @@ flowchart LR
 - ~~遠端機器的 Space 不給選項(監看程式只在本機跑)~~ 2026-12-02 改:遠端的 Space 也能開,本機監看程式透過 hc 看得到 `back/tN`,角色跳在你看的那台
 - 2026-12-02:透明度拆成背景 / 主角(k-float `transparent`;Linux WebKitGTK 會疊色,退回整窗);設定可由該 Space 的 agent 改(`watch.mjs get / set / set-state`,設定視窗的輸入框用 `hc send` 交給它,別台的 agent 用 `hc exec --on`)
 - Herdr 選單沒有子選單,所以是兩個項目:「Enable / Disable Chan」「Chan config…」
+
+## 9. 多個角色、會動、會說話(Kirin 2026-12-03)
+
+### 一個 Space 一個視窗(已實作)
+
+- 視窗名 `k-chan-w-<space id>`,每個 Space 自己的位置(`data/k-chan/places/`);沒有位置的往已開視窗的左邊排
+- 同時最多 `window.max`(預設 3)個,新的跳出來時關掉最早跳出的
+- 「還有 N 個也做完了」只算同一個 Space 的
+
+### 之後要做(建議,還沒做)
+
+| 項目 | 建議做法 | 要動的地方 |
+|---|---|---|
+| 通知狀態 + 移動 | 狀態加 `notify`(預設 done、blocked):跳出時從原位走到通知位置(畫面上方中間 / 滑鼠旁),停幾秒轉 idle 再走回原位。新增內建狀態 `move`(走路;往左用往右的鏡像) | k-float 要能「在 N 毫秒內移到 x,y」;watcher 管路線與時間 |
+| 拖曳動畫 | 一個 `drag` 狀態(被拎起來晃),往左 / 右靠鏡像;角色包要細分再給 `drag-left` 等 | 頁面:按下就換 drag,放開換回 |
+| 注視滑鼠 | 不強制四方向:沒給圖就整隻往滑鼠方向微傾 / 位移幾 px;角色包有 `look-left/right/up/down` 就用(只給右就鏡像出左) | k-float 要把桌面上的滑鼠位置送進頁面(webview 只知道視窗內的) |
+| 真的語音 | watcher 統一做 TTS(任何 agent 都有聲音),引擎可換;agent 也能自己附音檔(`state … --voice`) | 先查 apihub / agy 有沒有 TTS;備案 edge-tts(免費、繁中好聽、非官方)或 Piper(本機、免費、中文普通) |
+| 放大鏡(新 mod) | 獨立 mod:截全螢幕 → 全螢幕蓋一層讓你框選、用滑鼠畫記號 → 存圖交給 k-attach 貼給 agent;有 k-chan 時角色旁多一顆 🔍 | k-float 加截圖與全螢幕覆蓋視窗;建議開新卡 |

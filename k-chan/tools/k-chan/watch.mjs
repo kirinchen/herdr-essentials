@@ -27,14 +27,15 @@
 // An agent's state lasts until herdr-core's status for it changes, or 10 minutes
 // (config.overrideMinutes) without being said again.
 //
-// Works from files only, like k-float: the window is <App home>/data/k-float/windows/k-chan.json.
+// Works from files only, like k-float: one character window per Space, <App home>/data/k-float/
+// windows/k-chan-w-<space>.json (at most config.window.max open, 3 by default; the oldest goes).
 // Its own files are under <App home>/data/k-chan/:
 //   config.json   { "character": "<id>", "voice": { "volume": 0.8, "when": "all" | "mute" },
 //                   "window": { "opacity": 1, "behindOpacity": 0.35, "hoverOpacity": 1 },   (the whole window)
 //                   "overrideMinutes": 10 }
 //   characters/<id>/character.json (+ voice and animation files)   see doc/k-chan-design.md
 //   requests/<terminal>.json   what `state` asked for, until the watcher picks it up
-//   place.json    where the window was last put
+//   places/<space>.json   where that Space's window was last put
 //   watch.pid, watch.log
 import fs from "node:fs";
 import path from "node:path";
@@ -53,8 +54,9 @@ const HOME = path.resolve(HOME_ARG || process.env.HERDR_APP_HOME ||
 const D = path.join(HOME, "data", "k-chan");
 const REQ = path.join(D, "requests");
 const FD = path.join(HOME, "data", "k-float");
-const SPEC = path.join(FD, "windows", "k-chan.json");
-const EVENTS = path.join(FD, "events", "k-chan.jsonl");
+const specOf = (name) => path.join(FD, "windows", name + ".json");
+const eventsOf = (name) => path.join(FD, "events", name + ".jsonl");
+const placeOf = (key) => path.join(D, "places", L.windowName(key) + ".json");
 const CONF = path.join(FD, "windows", "k-chan-config.json");     // the config window
 const CONF_EVENTS = path.join(FD, "events", "k-chan-config.jsonl");
 const PREVIEW = "preview";                                       // the address a preview shows as
@@ -134,10 +136,11 @@ function animData(def, state) {                              // the state's anim
 }
 
 // ---------------------------------------------------------------- the window
-let shown = null;                                            // address the window is about, or null
-let previewing = false;                                      // the window shows a preview from the config window
-let seq = 0;                                                 // changes when the window pops up again
-const queue = [];                                            // other finished terminals not looked at yet
+// Open character windows, by Space (null: no Space): { key, name, shown (address), previewing, seq, at }.
+const wins = new Map();
+const queue = [];                                            // finished terminals not looked at yet
+const winOf = (key) => wins.get(key ?? null);
+const shownIn = (address) => [...wins.values()].find((w) => w.shown === address);
 
 async function screenSize() {
   if (process.platform !== "linux") return null;
@@ -156,15 +159,29 @@ async function screenSize() {
  * only change what the open window shows (nothing happens when it is closed).
  */
 async function show(t, from, to, { reopen = true, line = null } = {}) {
+  const key = t._space ?? null;
+  const wname = L.windowName(key);
+  const SPEC = specOf(wname);
   const old = readJSON(SPEC);
   if (!reopen && !old) return;
   const name = L.labelOf(t);
   const cfg = config();
+  if (reopen && !old) {                                      // a new window: keep under the limit
+    const max = Number(cfg.window?.max) || 3;
+    for (const k of L.overLimit([...wins.values()].filter((w) => w.key !== key), max)) dismiss(k);
+  }
+  let w = winOf(key);
+  if (!w) {                                                  // its events start from now, not from an older window's
+    w = { key, name: wname, shown: null, previewing: false, seq: 0, at: 0 };
+    try { evOffset[eventsOf(wname)] = fs.statSync(eventsOf(wname)).size; } catch { evOffset[eventsOf(wname)] = 0; }
+  }
+  wins.set(key, w);
   const { sp, def } = lookOf(cfg, t._space);
   const muted = cfg.voice?.when === "mute";
-  const others = queue.filter((a) => a !== t.address);
+  const others = queue.filter((a) => a !== t.address && terms.get(a)?._space === t._space);
   const tr = L.transitionFor(def, from, to);
-  if (reopen) seq = Date.now();
+  if (reopen) { w.seq = Date.now(); w.at = w.seq; }
+  const seq = w.seq;
   const spLook = L.lookOfSpace(sp);
   const data = {
     seq, state: to, name, address: t.address,
@@ -179,13 +196,14 @@ async function show(t, from, to, { reopen = true, line = null } = {}) {
     volume: Number.isFinite(cfg.voice?.volume) ? cfg.voice.volume : 0.8,
     muted,
   };
-  const place = old ? null : readJSON(path.join(D, "place.json")) || L.cornerPlace(await screenSize());
+  const place = old ? null : readJSON(placeOf(key)) || L.stackPlace(L.cornerPlace(await screenSize()),
+    [...wins.values()].filter((o) => o.key !== key).map((o) => readJSON(specOf(o.name))));
   const html = fs.readFileSync(path.join(HERE, "page.html"), "utf8");
   const look = { ...(cfg.window || {}), ...(ALPHA ? {} : { opacity: Math.max(0.1, spLook.bgOpacity) }),
     behindOpacity: spLook.fadeBehind ? cfg.window?.behindOpacity ?? L.BEHIND_OPACITY : null };
   writeJSON(SPEC, L.nextSpec(old, { html, data, place, look, reopen, transparent: ALPHA }));
-  shown = t.address;
-  previewing = t.address === PREVIEW;
+  w.shown = t.address;
+  w.previewing = t.address === PREVIEW;
   if (reopen) {
     const r = await run(KFLOAT, ["start", FD]);
     if (!r.ok) log("k-float start failed:", r.stderr.trim(), "(is the helper built? ./install.sh)");
@@ -193,9 +211,10 @@ async function show(t, from, to, { reopen = true, line = null } = {}) {
   log(reopen ? "show" : "update", t.address, name, `${from} → ${to}`);
 }
 
-function dismiss() {
-  shown = null; previewing = false;
-  try { fs.unlinkSync(SPEC); } catch {}
+function dismiss(key) {
+  const w = winOf(key);
+  wins.delete(key ?? null);
+  try { fs.unlinkSync(specOf(w?.name || L.windowName(key))); } catch {}
 }
 
 // ---------------------------------------------------------------- what you did in the window
@@ -216,24 +235,27 @@ function readEvents(file) {
   return text.slice(0, end).split("\n").filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
 }
 
-async function onEvent(e) {
+async function onEvent(key, e) {
   if (e.type === "moved" || e.type === "collapsed" || e.type === "expanded") {
-    if (Number.isFinite(e.x) && Number.isFinite(e.y)) writeJSON(path.join(D, "place.json"), { x: e.x, y: e.y });
+    if (Number.isFinite(e.x) && Number.isFinite(e.y)) {
+      fs.mkdirSync(path.join(D, "places"), { recursive: true });
+      writeJSON(placeOf(key), { x: e.x, y: e.y });
+    }
   } else if (e.type === "closed") {
-    shown = null;
+    wins.delete(key);
   } else if (e.type === "message" && e.data) {
     const m = e.data;
     if (m.act === "go" && m.address === PREVIEW) {
-      dismiss();
+      dismiss(key);
     } else if (m.act === "go" && m.address) {
       const r = await run(APP, ["do", "agent.focus", "--terminal", m.address]);
       if (!r.ok) log("agent.focus failed:", r.stderr.trim());
-      dismiss();
+      dismiss(key);
     } else if (m.act === "send" && m.address && m.text) {
       const r = await run(HC, ["send", m.address, String(m.text)]);
       if (!r.ok) log("hc send failed:", r.stderr.trim());
     } else if (m.act === "close") {
-      dismiss();
+      dismiss(key);
     } else if (m.act === "config") {
       await openConfig(terms.get(m.address)?._space || null);
     } else if (m.act === "mute") {
@@ -267,7 +289,7 @@ async function evaluateNow() {
     if (from === undefined || from === to) continue;         // first sight only seeds
     const line = overrides.get(a)?.state === to ? overrides.get(a).line : null;
     if (L.popsUp(def, from, to)) await show(terms.get(a), from, to, { line });
-    else if (shown === a) await show(terms.get(a), from, to, { reopen: false, line });
+    else if (shownIn(a)) await show(terms.get(a), from, to, { reopen: false, line });
   }
 }
 
@@ -352,8 +374,9 @@ function saveSpace(id, change) {
 /** After a Space's settings changed: the config window and an open character window show them. */
 async function settingsChanged(id) {
   await openConfig(id, { raise: false });
-  const t = shown && (shown === PREVIEW ? null : terms.get(shown));
-  if (t && t._space === id) await show(t, eff.get(shown), eff.get(shown), { reopen: false });
+  const w = winOf(id);
+  const t = w?.shown && w.shown !== PREVIEW ? terms.get(w.shown) : null;
+  if (t) await show(t, eff.get(w.shown), eff.get(w.shown), { reopen: false });
   refresh();
 }
 
@@ -499,10 +522,11 @@ async function refresh() {
       } else if (L.isSeen(c)) {
         const i = queue.indexOf(c.address);
         if (i >= 0) queue.splice(i, 1);
-        if (shown === c.address) dismiss();                  // you went and looked: no need to wave any more
+        const w = shownIn(c.address);
+        if (w) dismiss(w.key);                               // you went and looked: no need to wave any more
       }
     }
-    if (shown && !previewing && !next.has(shown)) dismiss();  // its Space was turned off, or it is gone
+    for (const w of [...wins.values()]) if (w.shown && !w.previewing && !next.has(w.shown)) dismiss(w.key);  // Space off, or gone
     await evaluate();
   } finally {
     busy = false;
@@ -520,7 +544,12 @@ function follow() {                                          // hc events: any c
 async function main() {
   fs.mkdirSync(D, { recursive: true });
   fs.writeFileSync(path.join(D, "watch.pid"), String(process.pid));
-  for (const f of [EVENTS, CONF_EVENTS]) { try { evOffset[f] = fs.statSync(f).size; } catch {} }
+  try { evOffset[CONF_EVENTS] = fs.statSync(CONF_EVENTS).size; } catch {}
+  // Windows left from before (or the one-window version): start with none open.
+  let left = []; try { left = fs.readdirSync(path.join(FD, "windows")); } catch {}
+  for (const f of left) {
+    if (f === "k-chan.json" || f.startsWith("k-chan-w")) { try { fs.unlinkSync(path.join(FD, "windows", f)); } catch {} }
+  }
   log("k-chan watching", HOME);
   await refresh();                                           // seeds: what is already done stays quiet
   follow();
@@ -530,7 +559,7 @@ async function main() {
     if (ticking) return;
     ticking = true;
     try {
-      for (const e of readEvents(EVENTS)) await onEvent(e);
+      for (const w of [...wins.values()]) for (const e of readEvents(eventsOf(w.name))) await onEvent(w.key, e);
       for (const e of readEvents(CONF_EVENTS)) await onConfigEvent(e);
       const ttl = ttlOf(config()), now = Date.now();
       const expired = [...overrides.values()].some((o) => now - o.t >= ttl);

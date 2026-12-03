@@ -50,7 +50,9 @@
 <script>
 // The watcher (k-chan/tools/k-chan/watch.mjs) sends data { seq, state, name, address, line, more,
 // voice (data: URL or null), anim, via: { state, exitAfter, anim } | null, volume, muted,
-// moving: { anim, mirror } | null, drag: anim | null }. drag: played while you drag the window. moving: the window is walking (notify); play the move anim,
+// moving: { anim, mirror } | null, drag: anim | null, look: { left?, right?, up?, down? } }.
+// drag: played while you drag the window. look: while idle, the one facing the mouse (left mirrors
+// right when missing); without them the character just leans toward the mouse. moving: the window is walking (notify); play the move anim,
 // mirrored when walking left.
 // anim is { src, loop, frames?, fps?, frameWidth?, frameHeight? }: a sprite sheet when it has
 // frames (left to right, then the next row), else an image that animates by itself.
@@ -195,11 +197,36 @@ float.onData((d) => {
     const c = $("char"); c.classList.remove("pop"); void c.offsetWidth; c.classList.add("pop");
     speak(d);
   } else if (showing(d) !== lastState) {                    // same window: the terminal moved on, or it walks
-    lastState = showing(d);
+    lastState = showing(d); lookDir = null;
     enter(d, false);
   }
 });
 float.onCollapsed((c) => document.body.classList.toggle("collapsed", !!c));
+// ---- looking at the mouse (k-float sends where it is, anywhere on the desktop)
+let lookDir = null, lookTimer = null;
+function gaze(at) {
+  const box = $("char");
+  if (dragFace || cur.moving || document.body.classList.contains("collapsed")) { box.style.translate = ""; box.style.rotate = ""; return; }
+  const r = box.getBoundingClientRect();
+  const dx = at.x - (r.left + r.width / 2), dy = at.y - (r.top + r.height * 0.35), dist = Math.hypot(dx, dy);
+  const near = dist < 60;
+  const k = near ? 0 : Math.min(1, dist / 400);
+  box.style.translate = (dx / (dist || 1)) * 7 * k + "px " + (dy / (dist || 1)) * 4 * k + "px";   // lean toward it
+  box.style.rotate = (dx / (dist || 1)) * 3 * k + "deg";
+  const L = cur.look || {};
+  if (cur.state !== "idle" || !(L.left || L.right || L.up || L.down)) return;
+  const dir = near ? null : Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? "left" : "right") : (dy < 0 ? "up" : "down");
+  if (dir === lookDir) return;
+  clearTimeout(lookTimer);
+  lookTimer = setTimeout(() => {                            // not on every twitch
+    lookDir = dir;
+    const a = dir && (L[dir] || (dir === "left" && L.right) || (dir === "right" && L.left));
+    if (a) play(a, { mirror: !L[dir] });
+    else enter(cur, false);
+  }, 250);
+}
+float.onPointer(gaze);
+
 // Dragged: the drag anim (facing the way it goes; the art faces right), else the state's swinging.
 let dragFace = null;
 float.onDrag((step) => {

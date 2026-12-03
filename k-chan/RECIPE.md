@@ -28,6 +28,7 @@ Right-clicking the character opens the same window for its Space. A Space on ano
 - Click the character: Herdr shows that agent (`herdr-app do agent.focus`) and the window goes.
 - Look at the terminal some other way (its status goes done → idle) and the window goes by itself.
 - Drag the character to move the window (a release without moving is a click). While dragged it plays the state `drag` (art facing right, mirrored when going left); without one, it swings.
+- The character leans toward the mouse wherever it is on the desktop; while idle, a character with states `look-left` / `look-right` / `look-up` / `look-down` plays the one facing it (a missing left / right is the other mirrored). `config.json` `window.gaze: false` turns it off.
 
 ## Built from
 

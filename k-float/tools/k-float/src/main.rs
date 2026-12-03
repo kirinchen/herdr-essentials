@@ -68,6 +68,10 @@ const PAGE_API: &str = r#"
     // fn({ dx, dy }) while the person drags the window (dx / dy: the last step, logical pixels), then
     // fn(null) once they let go.
     onDrag(fn) { this._dfns.push(fn); },
+    // fn({ x, y }): the mouse from the window's top-left corner (may be outside it), while the spec
+    // has `pointer: true`.
+    onPointer(fn) { (this._pfns ||= []).push(fn); },
+    __pointer(at) { for (const fn of this._pfns || []) { try { fn(at); } catch (e) { console.error(e); } } },
     __drag(step) { for (const fn of this._dfns) { try { fn(step); } catch (e) { console.error(e); } } },
     __data(value) { this.data = value; for (const fn of this._fns) { try { fn(value); } catch (e) { console.error(e); } } },
   };
@@ -247,6 +251,9 @@ struct Spec {
     /// When a spec update changes `x` / `y`: slide there over this many milliseconds instead of
     /// jumping (0: jump). The slide is not the person moving it: no `moved` event; `arrived` at the end.
     glide_ms: f64,
+    /// Tell the page where the mouse is, anywhere on the desktop (`float.onPointer`), about 20 times
+    /// a second while it moves: so a character can look at it.
+    pointer: bool,
 }
 
 impl Default for Spec {
@@ -274,6 +281,7 @@ impl Default for Spec {
             minimized: false,
             focus: false,
             glide_ms: 0.0,
+            pointer: false,
         }
     }
 }
@@ -439,6 +447,8 @@ struct Float {
     glide: Option<Glide>,
     /// Where the person's drag last put it (for the page's onDrag steps).
     drag_at: Option<(f64, f64)>,
+    /// The mouse, from the window's top-left corner, as last told to the page (`pointer`).
+    pointer_last: Option<(f64, f64)>,
 }
 
 fn main() {
@@ -682,9 +692,17 @@ fn run(dir: &Path) -> Result<(), String> {
                         }
                     }
                 }
-                WATCH_POINTER.store(floats.values().any(|f| f.spec.hover_opacity.is_some()), Ordering::Relaxed);
+                WATCH_POINTER.store(floats.values().any(|f| f.spec.hover_opacity.is_some() || f.spec.pointer), Ordering::Relaxed);
             }
             Event::UserEvent(UserEvent::Pointer) => {
+                for f in floats.values_mut().filter(|f| f.spec.pointer && !f.window.is_minimized()) {
+                    if let Some(at) = pointer_at(f) {
+                        if f.pointer_last != Some(at) {
+                            f.pointer_last = Some(at);
+                            let _ = f.webview.evaluate_script(&format!("window.float && window.float.__pointer({{x:{},y:{}}})", at.0, at.1));
+                        }
+                    }
+                }
                 for f in floats.values_mut().filter(|f| f.spec.hover_opacity.is_some()) {
                     let minimized = f.window.is_minimized();
                     let over = !minimized && pointer_over(f);
@@ -993,6 +1011,7 @@ fn open(
         minimize_asked: None,
         glide: None,
         drag_at: None,
+        pointer_last: None,
         focus_pending: spec.focus,
     })
 }
@@ -1215,6 +1234,55 @@ fn pointer_over(f: &Float) -> bool {
 #[cfg(not(any(target_os = "linux", windows)))]
 fn pointer_over(_f: &Float) -> bool {
     false
+}
+
+/// Where the mouse is, from the window's top-left corner, in logical pixels (anywhere on the desktop).
+#[cfg(windows)]
+fn pointer_at(f: &Float) -> Option<(f64, f64)> {
+    use tao::platform::windows::WindowExtWindows;
+    #[repr(C)]
+    #[derive(Default)]
+    struct Point {
+        x: i32,
+        y: i32,
+    }
+    #[repr(C)]
+    #[derive(Default)]
+    struct Rect {
+        l: i32,
+        t: i32,
+        r: i32,
+        b: i32,
+    }
+    #[link(name = "user32")]
+    extern "system" {
+        fn GetCursorPos(point: *mut Point) -> i32;
+        fn GetWindowRect(hwnd: isize, rect: *mut Rect) -> i32;
+    }
+    let (mut p, mut m) = (Point::default(), Rect::default());
+    // SAFETY: plain queries; a stale handle only makes them fail.
+    if unsafe { GetCursorPos(&mut p) == 0 || GetWindowRect(f.window.hwnd(), &mut m) == 0 } {
+        return None;
+    }
+    let s = f.window.scale_factor();
+    Some((((p.x - m.l) as f64 / s).round(), ((p.y - m.t) as f64 / s).round()))
+}
+
+#[cfg(target_os = "linux")]
+fn pointer_at(f: &Float) -> Option<(f64, f64)> {
+    use gtk::gdk::prelude::{DeviceExt, SeatExt};
+    use tao::platform::unix::WindowExtUnix;
+    use gtk::prelude::WidgetExt;
+    let mine = f.window.gtk_window().window()?;
+    let pointer = mine.display().default_seat()?.pointer()?;
+    let (_, px, py) = pointer.position();
+    let (_, x, y) = mine.origin();
+    Some(((px - x) as f64, (py - y) as f64))
+}
+
+#[cfg(not(any(target_os = "linux", windows)))]
+fn pointer_at(_f: &Float) -> Option<(f64, f64)> {
+    None
 }
 
 /// Keeps the window at exactly this size (None: free again). While collapsed: nothing can resize

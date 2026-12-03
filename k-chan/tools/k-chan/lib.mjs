@@ -249,6 +249,7 @@ export function nextSpec(old, { html, data, place, look = {}, reopen = true, tra
   spec.frame = false;
   spec.focus = false;
   spec.transparent = transparent;                            // the page paints its own half-clear background
+  spec.pointer = look.gaze !== false;                        // the character looks at the mouse (config.window.gaze)
   if (reopen || !old) {
     spec.collapsed = false;
     spec.minimized = false;

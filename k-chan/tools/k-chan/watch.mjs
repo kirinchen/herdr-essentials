@@ -197,6 +197,8 @@ async function show(t, from, to, { reopen = true, line = null, moving, goto = nu
     volume: Number.isFinite(cfg.voice?.volume) ? cfg.voice.volume : 0.8,
     muted,
     drag: animData(def, "drag"),                             // while you drag the window
+    // looking at the mouse while idle: the character's look-left / -right / -up / -down, if it has them
+    look: Object.fromEntries(["left", "right", "up", "down"].map((k) => [k, animData(def, "look-" + k)]).filter(([, a]) => a)),
     // walking: the move anim; a character without one hops along in the state's own
     moving: moving ? (animData(def, "move") ? { anim: animData(def, "move"), mirror: moving === "left" }
       : { anim: animData(def, to), mirror: false, hop: true }) : null,

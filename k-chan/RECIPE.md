@@ -1,8 +1,8 @@
-# k-chan
+# Agent-chan
 
-A character on your desktop that tells you when an agent is done, and shows what agents say they are doing. When a terminal's agent goes from working (or blocked) to done, a small always-on-top window pops up in the corner: the character waves and says a line out loud. Click it to go to that terminal, or type to it to send text there.
+A character on your desktop that tells you when an agent is done. When a terminal's agent goes from working (or blocked) to done, a small always-on-top window (k-float) walks up to the top of the screen: the character waves and says the agent's own short reply, out loud if you like. Click its name to go to that agent; feed it 🐟, pet it ✋, poke it, drag it around; 🔍 captures part of the screen for that agent (Lens). It levels up as you work: replies, commits, merges, fish and pets all give experience. A **Chan** button calls it back. Comes with a cat drawn entirely in code (SVG, synthesized meows and purrs); character packs (states, animation frames, voice) are yours to make — this mod ships no other models or animations.
 
-First version. Design and what comes next: `doc/k-chan-design.md`.
+Design notes: `doc/k-chan-design.md`.
 
 ## Turn it on per Space
 

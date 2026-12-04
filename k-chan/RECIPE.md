@@ -8,6 +8,7 @@ First version. Design and what comes next: `doc/k-chan-design.md`.
 
 Off by default. In the Spaces sidebar (vscode-layout's `k-spaces`), right-click a Space:
 
+- **Show Chan** (when on) — call the character's window back after it closed: where it was, in the agent's state now, no walk (`watch.mjs show --space ID --here`).
 - **Enable Chan / Disable Chan** — watch this Space's agents (terminals whose folder is in the Space's folder). Enabling starts the watcher if it isn't running.
 - **Chan config…** — this Space's settings window: on/off, background color, background opacity, character opacity, fade while covered (off by default), a box that hands a request to the Space's agent (see below), and each state's animation (WebP / PNG / GIF; frames + fps for a one-row strip), voice (OGG / WAV / MP3 / M4A, up to 4 MB) and lines; add your own states, ▶ preview one in the character window. Files go to `<App home>/data/k-chan/spaces/<id>/`.
 

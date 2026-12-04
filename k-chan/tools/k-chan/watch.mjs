@@ -562,7 +562,10 @@ async function showAsked(u) {
   const pick = mine.find((t) => t.agent && t.agent !== "bash" && !/sh(\.exe)?$|pwsh|powershell/i.test(t.agent)) || mine[0];
   const address = u.address || pick?.address || "t0";
   const t = terms.get(address) || { address, _space: u.space || null };
-  await show({ ...t, name: u.name || t.name || config().spaces?.[u.space]?.name || "my-app", _space: u.space || t._space }, "working", "done");
+  const who = { ...t, name: u.name || t.name || config().spaces?.[u.space]?.name || "my-app", _space: u.space || t._space };
+  // --here: called back (the Space menu's Show Chan): where it was, in the agent's state now, no walk
+  if (u.here) { const now = eff.get(address) || "idle"; await show(who, now, now, { trip: false }); }
+  else await show(who, "working", "done");
 }
 
 // ---------------------------------------------------------------- the config window
@@ -839,7 +842,7 @@ function opts(args) {
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
     if (a === "--clear") o.clear = true;
-    else if (["--remove"].includes(a)) o[a.slice(2)] = true;
+    else if (["--remove", "--here"].includes(a)) o[a.slice(2)] = true;
     else if (["--line", "--terminal", "--space", "--name", "--path", "--background", "--bg-opacity", "--char-opacity",
       "--fade-behind", "--describe", "--popup", "--notify", "--lines", "--anim", "--frames", "--fps", "--voice", "--unset"].includes(a)) o[a.slice(2)] = args[++i];
     else o._.push(a);
@@ -955,7 +958,7 @@ if (cmd === "run") {
   if (o.space && !cfg.spaces?.[id]) { console.error(`k-chan: no Space ${id} in config (spaces lists them)`); process.exit(2); }
   const name = o._[0] || cfg.spaces?.[id]?.name || "my-app";
   if (watching()) {                                          // the watcher opens it: then the window answers
-    ask({ ui: "show", space: id || null, name: o._[0] || null, address: o._[1] || null });
+    ask({ ui: "show", space: id || null, name: o._[0] || null, address: o._[1] || null, here: !!o.here });
     console.log("shown (by the watcher)");
   } else {
     await show({ address: o._[1] || "t0", name, _space: id }, "working", "done");

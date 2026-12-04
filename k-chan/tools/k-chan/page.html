@@ -34,6 +34,8 @@
   @keyframes walk { 50% { transform: translateY(-7px) rotate(3deg); } }
   .char .anim { display: block; background-repeat: no-repeat; image-rendering: auto; }
   .char img.anim { max-width: 240px; max-height: 196px; object-fit: contain; }
+  /* an <img> would start the browser's own drag (a see-through copy of the picture) instead of moving the window */
+  img { -webkit-user-drag: none; user-select: none; }
   .collapsed .full { display: none; }
   .mini { display: none; position: absolute; inset: 0; border-radius: 50%; overflow: hidden; cursor: pointer; background: #fdf6ff; }
   .collapsed .mini { display: block; }
@@ -135,6 +137,7 @@ function play(a, { once = false, exitAfter = null, waving = false, onEnd = null,
   const drawing = () => { box.innerHTML = chara(waving); if (walking || dangle) box.firstElementChild.setAttribute("class", dangle ? "dangle" : "walk"); };
   if (!a || !a.src) { drawing(); end(exitAfter || 1.5); return; }
   const img = new Image();
+  img.draggable = false;
   img.onerror = () => { if (run === animRun) { drawing(); end(exitAfter || 1.5); } };
   img.onload = () => {
     if (run !== animRun) return;
@@ -206,6 +209,7 @@ float.onData((d) => {
     enter(d, false);
   }
 });
+addEventListener("dragstart", (e) => e.preventDefault(), true);   // never the browser's own drag: the window moves
 float.onCollapsed((c) => document.body.classList.toggle("collapsed", !!c));
 // ---- looking at the mouse (k-float sends where it is, anywhere on the desktop)
 let lookDir = null, lookTimer = null;

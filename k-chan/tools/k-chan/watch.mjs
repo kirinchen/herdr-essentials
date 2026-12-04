@@ -139,6 +139,24 @@ let o={files:{}};try{o.json=fs.readFileSync(p.join(d,"character.json"),"utf8")}c
 let n=0;const walk=r=>{for(const x of fs.readdirSync(p.join(d,r))){const rel=r?r+"/"+x:x,f=p.join(d,rel),s=fs.statSync(f);
 if(s.isDirectory()){if(rel.split("/").length<4)walk(rel)}else if(rel!=="character.json"&&s.size<=4194304&&n++<300)o.files[rel]=full?fs.readFileSync(f).toString("base64"):s.size+":"+Math.round(s.mtimeMs)}};
 walk("");console.log(JSON.stringify(o))`;
+// An agent's short reply ("slug"): the k-chan plugin's Stop hook (slug.mjs) or `watch.mjs say` keeps
+// it in <App home>/data/k-chan/slugs/<terminal>.json on the agent's machine; another machine's is read
+// over hc exec. Each one is shown once, within 15 minutes.
+const REMOTE_SLUG = `const fs=require("fs"),p=require("path"),os=require("os");const h=process.env.HERDR_APP_HOME||p.join(os.homedir(),".config","herdr-app");
+try{process.stdout.write(fs.readFileSync(p.join(h,"data","k-chan","slugs",process.argv[1]+".json"),"utf8"))}catch(e){}`;
+const slugShown = new Map();                                 // address → the t of the slug last shown
+async function slugFor(address) {
+  let s = null;
+  if (address.includes("/")) {
+    const [machine, id] = [address.slice(0, address.indexOf("/")), address.slice(address.indexOf("/") + 1)];
+    const r = await run(HC, ["exec", "--on", machine, "--", "node", "-e", REMOTE_SLUG, safeName(id)]);
+    try { s = r.ok && r.stdout.trim() ? JSON.parse(r.stdout) : null; } catch {}
+  } else s = readJSON(path.join(D, "slugs", safeName(address) + ".json"));
+  if (!s || typeof s.line !== "string" || !s.line.trim() || !Number.isFinite(s.t)) return null;
+  if (Date.now() - s.t > 15 * 60000 || (slugShown.get(address) || 0) >= s.t) return null;
+  slugShown.set(address, s.t);
+  return s.line.trim().slice(0, 80);
+}
 const repoSynced = new Map();                                // Space id → when it was last checked
 async function syncRepoChars() {
   const cfg = config(), now = Date.now();
@@ -279,7 +297,8 @@ async function show(t, from, to, { reopen = true, line = null, voice = null, mov
   const spLook = L.lookOfSpace(sp);
   if (moving === undefined) moving = w.trip && w.trip.phase !== "stay" ? w.trip.dir : null;   // still walking
   // The agent's own words have no recording: TTS or babble. Else a line and, when recorded, its file.
-  const saying = line ? { line, voice: undefined } : L.pickSaying(to, name, def);
+  // A character whose voice files are sounds, not words (`"sounds": true`, the cat) says any line with one.
+  const saying = line ? { line, voice: def?.sounds ? L.pickVoice(to, def) ?? undefined : undefined } : L.pickSaying(to, name, def);
   const said = saying.line;
   const data = {
     seq, state: to, name, address: t.address, lens: fs.existsSync(LENS), lensing: lensing === key,
@@ -503,8 +522,11 @@ async function evaluateNow() {
     eff.set(a, to);
     if (from === undefined || from === to) continue;         // first sight only seeds
     const mine = overrides.get(a)?.state === to ? overrides.get(a) : null;   // what the agent said with it
-    const line = mine?.line || null, voice = mine?.voice || null;
-    if (L.popsUp(def, from, to)) await show(terms.get(a), from, to, { line, voice });
+    let line = mine?.line || null, voice = mine?.voice || null;
+    if (L.popsUp(def, from, to)) {
+      if (!line && to === "done") line = await slugFor(a);   // the agent's short reply over the stock line
+      await show(terms.get(a), from, to, { line, voice });
+    }
     else if (shownIn(a)) await show(terms.get(a), from, to, { reopen: false, line });
   }
 }
@@ -944,6 +966,15 @@ if (cmd === "run") {
   for (const [k, v] of Object.entries(L.statesOf(def))) {
     console.log(`${k}${v.builtin ? " (herdr)" : ""}${v.popup ? " [pops up]" : ""}${v.notify ? " [walks out to notify]" : ""} — ${v.describe || ""}`);
   }
+} else if (cmd === "say") {
+  // The agent's own short reply for this turn (the Stop hook keeps it instead of the reply's first sentence).
+  const o = opts(rest);
+  const terminal = o.terminal || process.env.HC_TERMINAL_ID;
+  const line = String(o._.join(" ") || "").trim().slice(0, 80);
+  if (!terminal) { console.error("k-chan: which terminal? Run this inside a herdr-core terminal, or add --terminal T"); process.exit(2); }
+  if (!line) { console.error('usage: watch.mjs say "short reply"'); process.exit(2); }
+  writeJSON(path.join(D, "slugs", safeName(terminal) + ".json"), { line, t: Date.now(), explicit: true });
+  console.log(`k-chan: ${terminal} will say "${line}" when it pops up done`);
 } else if (cmd === "state") {
   const o = opts(rest);
   const terminal = o.terminal || process.env.HC_TERMINAL_ID;

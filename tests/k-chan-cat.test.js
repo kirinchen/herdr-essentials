@@ -33,5 +33,6 @@ test("cat: every state has art, every line its own sound, nothing in the SVGs th
     }
     for (const s of ["done", "blocked", "drag", "pet", "eat", "poke", "hunt"]) assert.ok(def.states[s].lines?.length >= 2, s);
     assert.ok(L.checkState(def, "pet").ok);
+    assert.equal(def.sounds, true);                          // meows, not words: any line can be said with them
   } finally { fs.rmSync(out, { recursive: true, force: true }); }
 });

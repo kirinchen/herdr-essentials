@@ -236,3 +236,13 @@ test("charId / safeRel: only plain folder names and paths inside the folder", ()
   assert.equal(L.safeRel("voice\\done.wav"), "voice/done.wav");
   for (const bad of ["../x", "/etc/passwd", "a//b", "C:/x", "", "a/./b"]) assert.equal(L.safeRel(bad), null);
 });
+
+test("slugOf: an agent reply's first sentence, without markdown, short", () => {
+  assert.equal(L.slugOf("改好了(`b822c88`),已經請 t1m 裝新版。\n\n## 改了什麼\n- 很多"), "改好了(b822c88),已經請 t1m 裝新版。");
+  assert.equal(L.slugOf("## 標題\n- **重點**:測試 104 過!還有別的"), "重點:測試 104 過!");
+  assert.equal(L.slugOf("```\ncode\n```\n看 [這份](http://x/y) 文件"), "看 這份 文件");
+  assert.equal(L.slugOf("Done. All tests pass."), "Done.");
+  assert.equal(L.slugOf("長".repeat(60)).length, 40);
+  assert.equal(L.slugOf(""), "");
+  assert.equal(L.slugOf(null), "");
+});

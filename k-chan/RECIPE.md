@@ -107,6 +107,14 @@ Keep characters, animations and voices out of this repo unless their license all
 
 Piper (offline) or any program that writes an audio file works the same way.
 
+## The agent's short reply
+
+When a terminal pops up done, the bubble shows the agent's own short reply for that turn (its "slug") instead of the state's stock line, and the voice says it (text-to-speech when set; a character with `"sounds": true` in its `character.json`, like the cat, says any line with one of the state's sounds).
+
+- The k-chan plugin's `Stop` hook (`tools/k-chan/slug.mjs`) keeps the first sentence of each reply (markdown taken out, at most 40 characters) in `<App home>/data/k-chan/slugs/<terminal>.json` on the agent's machine. A watcher on another machine reads it from there (`hc exec`).
+- `watch.mjs say "…"` sets it by hand for this turn (the hook keeps it).
+- Each slug is shown once, within 15 minutes; otherwise the stock line.
+
 ## Agents can say what they are doing
 
 An agent in a herdr-core terminal can put its terminal in one of the character's **own** states for a while (until herdr-core's status changes, or `overrideMinutes`):

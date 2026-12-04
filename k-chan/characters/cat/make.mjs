@@ -344,5 +344,5 @@ for (const [name, art] of Object.entries(STATES)) {
   states[name] = st;
 }
 for (const [k, s] of Object.entries(SOUNDS)) fs.writeFileSync(path.join(OUT, "sounds", `${k}.wav`), wav(s));
-fs.writeFileSync(path.join(OUT, "character.json"), JSON.stringify({ name: "Neko", madeBy: "make.mjs (all code)", states }, null, 2) + "\n");
+fs.writeFileSync(path.join(OUT, "character.json"), JSON.stringify({ name: "Neko", madeBy: "make.mjs (all code)", sounds: true, states }, null, 2) + "\n");
 console.log(OUT);

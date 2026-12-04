@@ -38,6 +38,15 @@ node ${CLAUDE_PLUGIN_ROOT}/watch.mjs state --clear                  # 回到跟�
 - 環境裡沒有 `HC_TERMINAL_ID`(不在 herdr-core terminal 裡)→ 指令會回錯(exit 2),這時不用 k-chan,照常工作。
 - 監看程式沒在跑也沒關係:指令會照常記下,並提醒「watcher is not running」;不用替使用者啟動它。
 
+## 回完話時角色說什麼(slug)
+
+這個 plugin 有個 Stop hook:你每次回完話,**回覆的第一句**(去掉 markdown,最多 40 字)會存成這個 terminal 的短回話;
+你的 terminal 變成 done、角色跳出來時，泡泡顯示的就是這句(有開語音就唸這句),不是角色預設台詞。所以:
+
+- **回覆第一句就寫結論**,像「登入頁修好了，測試全過。」;不要用標題或「好的，我來看看」開頭。
+- 想指定別的一句 → 回話前跑 `node ${CLAUDE_PLUGIN_ROOT}/watch.mjs say "一句短話"`(這輪優先用它)。
+- 一樣會顯示在使用者桌面:不要放密鑰、token、完整路徑、客戶資料。
+
 ## 幫使用者改設定
 
 使用者在 Chan config 視窗的「請 agent 幫你設定」打字,會以 `[k-chan 設定] …` 送到你這裡;在終端機直接請你改也一樣。

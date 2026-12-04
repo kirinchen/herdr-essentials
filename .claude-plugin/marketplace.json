@@ -13,8 +13,8 @@
     {
       "name": "k-chan",
       "source": "./k-chan/tools/k-chan",
-      "version": "0.2.0",
-      "description": "讓桌面角色 k-chan 顯示 agent 在做什麼:切到角色包定義的狀態(跑測試、出錯…),需要時跳出來找使用者",
+      "version": "0.3.0",
+      "description": "讓桌面角色 k-chan 顯示 agent 在做什麼:切到角色包定義的狀態(跑測試、出錯…),需要時跳出來找使用者;回完話時角色泡泡顯示你這次回覆的第一句(slug)",
       "category": "productivity",
       "keywords": ["herdr", "k-chan", "character", "status"]
     }

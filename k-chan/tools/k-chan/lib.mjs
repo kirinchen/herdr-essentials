@@ -154,6 +154,22 @@ export function safeRel(rel) {
 }
 
 /** Picks one of the character's voice files for the state (relative to its folder), or null. */
+/**
+ * The short reply to show for an agent's answer: its first sentence, without markdown, at most
+ * `max` characters (… when cut). "" when there is no text.
+ */
+export function slugOf(text, max = 40) {
+  if (typeof text !== "string") return "";
+  const lines = text.replace(/```[\s\S]*?```/g, " ").split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !/^(\||-{3,}|>)/.test(l));
+  let s = lines.find((l) => !l.startsWith("#")) || lines[0] || "";   // a heading only when there is nothing else
+  s = s.replace(/^#+\s*|^[-*+]\s+|^\d+\.\s+/, "")
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")              // [text](url) → text
+    .replace(/`([^`]*)`/g, "$1").replace(/\*\*|__|~~/g, "").replace(/\s+/g, " ").trim();
+  const end = s.search(/[。!?!?](?!\S*[)」』])|\.\s/);  // the first sentence (。!? ending it)
+  if (end >= 0) s = s.slice(0, end + 1);
+  return s.length > max ? s.slice(0, max - 1) + "…" : s;
+}
+
 export function pickVoice(state, character, rand = Math.random) {
   const v = character?.states?.[state]?.voice;
   if (!Array.isArray(v) || !v.length) return null;

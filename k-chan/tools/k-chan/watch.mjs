@@ -182,7 +182,7 @@ function lookOf(cfg, spaceId) {
 const ttlOf = (cfg) => (Number(cfg.overrideMinutes) > 0 ? cfg.overrideMinutes * 60000 : L.OVERRIDE_MS);
 const MIME = {
   ".ogg": "audio/ogg", ".wav": "audio/wav", ".mp3": "audio/mpeg", ".m4a": "audio/mp4",
-  ".webp": "image/webp", ".png": "image/png", ".gif": "image/gif",
+  ".webp": "image/webp", ".png": "image/png", ".gif": "image/gif", ".svg": "image/svg+xml",
 };
 const MAX_FILE = 4 << 20;
 function fileURL(dir, rel) {                                 // a data: URL, since the page has no file access
@@ -215,6 +215,13 @@ async function voiceFor(cfg, def, state, text, agentVoice, recorded) {
     if (!r.ok || !fs.existsSync(out)) { log("tts failed:", r.stderr.trim().slice(0, 200)); return null; }
   }
   return fileURL(dir, path.basename(out));
+}
+// Everything a state can say, line i with voice file i (when they pair up): for drag and pet.
+function saysOf(def, state, muted) {
+  const st = def?.states?.[state];
+  const lines = Array.isArray(st?.lines) ? st.lines : [], voice = Array.isArray(st?.voice) ? st.voice : [];
+  return lines.slice(0, 8).map((line, i) => ({ line: String(line),
+    voice: muted || voice.length !== lines.length ? null : fileURL(st._dirs?.voice, voice[i]) }));
 }
 function animData(def, state) {                              // the state's animation, with its file inlined
   const a = L.animOf(state, def);
@@ -287,6 +294,8 @@ async function show(t, from, to, { reopen = true, line = null, voice = null, mov
     volume: Number.isFinite(cfg.voice?.volume) ? cfg.voice.volume : 0.8,
     muted,
     drag: animData(def, "drag"),                             // while you drag the window
+    dragSays: saysOf(def, "drag", muted),                    // …and what it says when picked up
+    pet: animData(def, "pet") ? { anim: animData(def, "pet"), says: saysOf(def, "pet", muted) } : null,   // the mouse resting on it
     // looking at the mouse while idle: the character's look-left / -right / -up / -down, if it has them
     look: Object.fromEntries(["left", "right", "up", "down"].map((k) => [k, animData(def, "look-" + k)]).filter(([, a]) => a)),
     // walking: the move anim; a character without one hops along in the state's own

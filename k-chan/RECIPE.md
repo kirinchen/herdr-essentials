@@ -28,8 +28,9 @@ Right-clicking the character opens the same window for its Space. A Space on ano
 - **Notify states** (built in: `done` and `blocked`; the config window's 通知 box, `set-state NAME --notify on|off`): the window walks from its place to the top middle of that screen (`config.json` `notify.place`: `top` | `center`), stays `notify.seconds` (6), shows idle and walks back. Walking plays the state `move` (art facing right; walking left mirrors it); a character without one hops along. Drag it during the walk and it stays where you put it.
 - Click the character: Herdr shows that agent (`herdr-app do agent.focus`) and the window goes.
 - Look at the terminal some other way (its status goes done → idle) and the window goes by itself.
-- Drag the character to move the window (a release without moving is a click). While dragged it plays the state `drag` (art facing right, mirrored when going left); without one, it swings.
-- The character leans toward the mouse wherever it is on the desktop; while idle, a character with states `look-left` / `look-right` / `look-up` / `look-down` plays the one facing it (a missing left / right is the other mirrored). `config.json` `window.gaze: false` turns it off.
+- Drag the character to move the window (a release without moving is a click). While dragged it plays the state `drag` (art facing right, mirrored when going left); without one, it swings. Picked up, it says one of `drag`'s lines (with its voice file when they pair up): "put me down!".
+- **Petting:** rest the mouse on a character that has a state `pet` and it plays that and says one of its lines (the cat purrs); move away and it goes back.
+- The character leans toward the mouse wherever it is on the desktop; an SVG character's eyes and head follow it (the page sets `--gx` / `--gy`, -1…1, for its CSS); while idle, a character with states `look-left` / `look-right` / `look-up` / `look-down` plays the one facing it (a missing left / right is the other mirrored). `config.json` `window.gaze: false` turns it off.
 
 ## Built from
 
@@ -82,12 +83,16 @@ Your own settings for the Space (on/off, background, opacity, states changed in 
 }
 ```
 
-- `anim`: a WebP (or PNG) sprite sheet, frames left to right then the next row; or just a file name for an image that animates by itself (animated WebP). No anim: the placeholder drawing.
+- `anim`: a WebP (or PNG) sprite sheet, frames left to right then the next row; or just a file name for an image that animates by itself (animated WebP), or an SVG animated with CSS (put into the page, so it can use `var(--gx)` / `var(--gy)` to look at the mouse; scripts, links and outside resources are stripped). No anim: the placeholder drawing.
 - `popup`: entering the state pops the window up (built in: only `done`).
 - `transitions`: play `via` once on the way (`from: "*"` is any state), for `exitAfter` seconds or its frames.
 - `lines` (`{name}` is the terminal), `voice` (files in that folder, picked at random), `describe` (what agents read). **Recorded lines:** when a state has as many `voice` files as `lines`, line *i* is said with file *i*. A line an agent sends (`state … --line`) is never said with a recorded file (TTS or babble instead).
 
 Keep characters, animations and voices out of this repo unless their license allows it.
+
+### The built-in cat
+
+`k-chan/characters/cat/make.mjs` makes a whole character by code, no images or recordings: an orange cat whose states are SVGs animated with CSS (idle, working on a tiny laptop, blocked with a question mark, done waving, move hopping, drag scruffed and kicking, pet purring), and whose sounds are synthesised (meows short and long, a questioning meow, a trill, chirps, a scared yowl, a hiss, purring). `./install.sh` writes it to `<App home>/data/k-chan/characters/cat/`; pick 「cat」 in a Space's config window (a repo's own `.k-chan/` still comes first). `sounds/` there has each sound on its own.
 
 ### A real voice
 

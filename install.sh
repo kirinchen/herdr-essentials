@@ -38,6 +38,8 @@ dst=$H/tools/k-chan
 if [ -L "$dst" ] || [ -d "$dst" ]; then rm -rf "$dst"; fi
 if [ "$MODE" = link ]; then ln -s "$HERE/k-chan/tools/k-chan" "$dst"; echo "tool: k-chan -> $HERE/k-chan/tools/k-chan"
 else mkdir -p "$dst"; cp -r "$HERE/k-chan/tools/k-chan/." "$dst/"; echo "tool: k-chan (copy)"; fi
+# 內建角色「cat」:整隻用程式產生(SVG 動畫 + 合成的貓叫),寫進 data/k-chan/characters/cat/,設定視窗的角色清單選得到。
+if command -v node >/dev/null && node "$HERE/k-chan/characters/cat/make.mjs" "$H/data/k-chan/characters/cat" >/dev/null; then echo "k-chan: character cat"; fi
 # k-lens 的擷取程式(tools/k-lens/lens.mjs):k-lens mod 的 Capture、k-chan 的 🔍 都呼叫它。
 dst=$H/tools/k-lens
 if [ -L "$dst" ] || [ -d "$dst" ]; then rm -rf "$dst"; fi

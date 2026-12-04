@@ -109,8 +109,12 @@ const remoteOf = new Map();                                  // Space id → its
 function repoDir(cfg, spaceId) {
   const sp = spaceId ? cfg.spaces?.[spaceId] : null;
   if (!sp?.path) return null;
-  const dir = remoteOf.has(spaceId) ? path.join(REPO_CACHE, safeName(spaceId)) : path.join(sp.path, ".k-chan");
-  return fs.existsSync(path.join(dir, "character.json")) ? dir : null;
+  // Another machine's Space: the copy. A command run by itself (show, config, get) hasn't seen hc ls,
+  // so it doesn't know which Spaces are remote: no folder here → the copy, if there is one.
+  const cache = path.join(REPO_CACHE, safeName(spaceId)), local = path.join(sp.path, ".k-chan");
+  const has = (d) => fs.existsSync(path.join(d, "character.json"));
+  if (remoteOf.has(spaceId)) return has(cache) ? cache : null;
+  return has(local) ? local : has(cache) ? cache : null;
 }
 function character(cfg, spaceId = null) {
   const repo = repoDir(cfg, spaceId);

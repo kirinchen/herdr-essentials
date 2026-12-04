@@ -155,7 +155,36 @@ async function slugFor(address) {
   if (!s || typeof s.line !== "string" || !s.line.trim() || !Number.isFinite(s.t)) return null;
   if (Date.now() - s.t > 15 * 60000 || (slugShown.get(address) || 0) >= s.t) return null;
   slugShown.set(address, s.t);
-  return s.line.trim().slice(0, 80);
+  return { line: s.line.trim().slice(0, 80), t: s.t };
+}
+// The slug said out loud: the agent's machine makes it (slug.mjs, config voice.slugTts) a few seconds
+// after the reply; the character, already showing the line, says it once the file is there.
+const REMOTE_FILE = `const fs=require("fs"),p=require("path"),os=require("os");const h=process.env.HERDR_APP_HOME||p.join(os.homedir(),".config","herdr-app");
+try{process.stdout.write(fs.readFileSync(p.join(h,"data","k-chan","slugs",p.basename(process.argv[1]))).toString("base64"))}catch(e){}`;
+async function sayLater(address, key, slug) {
+  const remote = address.includes("/"), machine = remote ? address.slice(0, address.indexOf("/")) : null;
+  const id = safeName(remote ? address.slice(address.indexOf("/") + 1) : address);
+  for (let i = 0; i < 30; i++) {
+    await new Promise((r) => setTimeout(r, 3000));
+    if (winOf(key)?.shown !== address || config().voice?.when === "mute") return;
+    let s = null;
+    if (remote) {
+      const r = await run(HC, ["exec", "--on", machine, "--", "node", "-e", REMOTE_SLUG, id]);
+      try { s = r.ok && r.stdout.trim() ? JSON.parse(r.stdout) : null; } catch {}
+    } else s = readJSON(path.join(D, "slugs", id + ".json"));
+    if (!s || s.t !== slug.t) return;                         // a newer reply came meanwhile
+    if (!s.audio || !/^[\w.-]+\.(wav|mp3|ogg)$/.test(s.audio)) continue;
+    const dir = path.join(D, "tts"), out = path.join(dir, "slug-" + safeName(address) + "-" + s.t + path.extname(s.audio));
+    fs.mkdirSync(dir, { recursive: true });
+    if (remote) {
+      const r = await run(HC, ["exec", "--on", machine, "--", "node", "-e", REMOTE_FILE, s.audio]);
+      if (!r.ok || !r.stdout.trim()) { log("slug voice: could not fetch", address, s.audio); return; }
+      fs.writeFileSync(out, Buffer.from(r.stdout.trim(), "base64"));
+    } else fs.copyFileSync(path.join(D, "slugs", s.audio), out);
+    const voice = fileURL(dir, path.basename(out));
+    if (voice && patchSpec(key, (sp) => { sp.data.speakNow = { n: ++notes, voice }; })) log("slug voice", address);
+    return;
+  }
 }
 const repoSynced = new Map();                                // Space id → when it was last checked
 async function syncRepoChars() {
@@ -294,12 +323,15 @@ async function show(t, from, to, { reopen = true, line = null, voice = null, mov
   const tr = L.transitionFor(def, from, to);
   if (reopen) { w.seq = Date.now(); w.at = w.seq; }
   const seq = w.seq;
+  // the walk's and the terminal's later updates in the same state keep the line it popped up with
+  if (!line && !reopen && w.said?.seq === seq && w.said.state === to) line = w.said.line;
   const spLook = L.lookOfSpace(sp);
   if (moving === undefined) moving = w.trip && w.trip.phase !== "stay" ? w.trip.dir : null;   // still walking
   // The agent's own words have no recording: TTS or babble. Else a line and, when recorded, its file.
   // A character whose voice files are sounds, not words (`"sounds": true`, the cat) says any line with one.
   const saying = line ? { line, voice: def?.sounds ? L.pickVoice(to, def) ?? undefined : undefined } : L.pickSaying(to, name, def);
   const said = saying.line;
+  if (reopen) w.said = { seq, state: to, line: said };
   const data = {
     seq, state: to, name, address: t.address, lens: fs.existsSync(LENS), lensing: lensing === key,
     line: said,
@@ -541,8 +573,10 @@ async function evaluateNow() {
     const mine = overrides.get(a)?.state === to ? overrides.get(a) : null;   // what the agent said with it
     let line = mine?.line || null, voice = mine?.voice || null;
     if (L.popsUp(def, from, to)) {
-      if (!line && to === "done") line = await slugFor(a);   // the agent's short reply over the stock line
+      const slug = !line && to === "done" ? await slugFor(a) : null;   // the agent's short reply over the stock line
+      if (slug) line = slug.line;
       await show(terms.get(a), from, to, { line, voice });
+      if (slug && !voice) sayLater(a, terms.get(a)?._space ?? null, slug);
     }
     else if (shownIn(a)) await show(terms.get(a), from, to, { reopen: false, line });
   }
@@ -994,6 +1028,9 @@ if (cmd === "run") {
   if (!terminal) { console.error("k-chan: which terminal? Run this inside a herdr-core terminal, or add --terminal T"); process.exit(2); }
   if (!line) { console.error('usage: watch.mjs say "short reply"'); process.exit(2); }
   writeJSON(path.join(D, "slugs", safeName(terminal) + ".json"), { line, t: Date.now(), explicit: true });
+  // said out loud too, when config voice.slugTts is set here (made in the background)
+  if (config().voice?.slugTts?.command) spawn(process.execPath, [path.join(HERE, "slug.mjs"), "tts", terminal, process.cwd()],
+    { detached: true, stdio: "ignore", windowsHide: true, env: { ...process.env, HERDR_APP_HOME: HOME } }).unref();
   console.log(`k-chan: ${terminal} will say "${line}" when it pops up done`);
 } else if (cmd === "state") {
   const o = opts(rest);

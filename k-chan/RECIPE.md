@@ -114,6 +114,7 @@ When a terminal pops up done, the bubble shows the agent's own short reply for t
 
 - The k-chan plugin's `Stop` hook (`tools/k-chan/slug.mjs`) keeps the first sentence of each reply (markdown taken out, at most 40 characters) in `<App home>/data/k-chan/slugs/<terminal>.json` on the agent's machine. A watcher on another machine reads it from there (`hc exec`).
 - `watch.mjs say "…"` sets it by hand for this turn (the hook keeps it).
+- Said in a voice of its own: on the **agent's** machine, `config.json` `voice.slugTts` — `{ "command": [prog, …args with {text} / {out} / {who}], "ext": "wav", "who": "moni" }` (`{who}`: the repo's `.k-chan/character.json` `"tts"`, else `who`). The hook (and `say`) make the recording in the background next to the slug; the character shows the line at once and says it when the recording arrives (the watcher checks every 3 s, for 90 s). Each update while it walks keeps the line it popped up with.
 - Each slug is shown once, within 15 minutes; otherwise the stock line.
 
 ## Agents can say what they are doing

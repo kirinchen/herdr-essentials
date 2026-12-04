@@ -210,6 +210,7 @@ function enter(d, waving) {
 
 // ---- data from the watcher
 let cur = {}, lastSeq = null, lastState = null, muted = false;
+let lastSpeak = null;
 const showing = (d) => (d.moving ? "move:" + (d.moving.mirror ? "l" : "r") : "") + (d.state || "");
 float.onData((d) => {
   if (!d) return;
@@ -223,6 +224,10 @@ float.onData((d) => {
   if (d.note && d.note.n !== lastNote) {                    // the watcher has something to say (a capture went in)
     lastNote = d.note.n;
     if (lastNote > 0) $("line").textContent = d.note.text;
+  }
+  if (d.speakNow && d.speakNow.n !== lastSpeak) {           // the agent's short reply, said once its recording is ready
+    lastSpeak = d.speakNow.n;
+    speak({ voice: d.speakNow.voice, line: "", volume: d.volume, muted: d.muted });
   }
   if (!!d.lensing !== lensOn) {                             // k-lens is capturing: the character is over its mask, hunting
     lensOn = !!d.lensing;

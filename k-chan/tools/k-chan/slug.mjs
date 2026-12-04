@@ -6,15 +6,45 @@
 // Writes <App home>/data/k-chan/slugs/<terminal>.json { line, t } on the agent's own machine; a
 // watcher on another machine reads it from there (hc exec). A line the agent set itself with
 // `watch.mjs say` in this turn (explicit, under 5 minutes old) is kept.
+//
+// Said out loud too, when this machine's config.json has voice.slugTts: { command: [prog, …args with
+// {text} / {out} / {who}], ext: "wav", who: "moni" } ({who}: the repo's .k-chan/character.json "tts",
+// else that default). Made in the background (`slug.mjs tts TERMINAL CWD`) into slugs/, named in the
+// slug's "audio"; the watcher plays it once it is there.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { slugOf } from "./lib.mjs";
+import { spawn, spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { slugOf, ttsArgs } from "./lib.mjs";
+
+const HOME = process.env.HERDR_APP_HOME || path.join(os.homedir(), ".config", "herdr-app");
+const safe = (s) => String(s).replace(/[^\w.-]/g, "_");
+const slugFile = (terminal) => path.join(HOME, "data", "k-chan", "slugs", safe(terminal) + ".json");
+const readJSON = (p) => { try { return JSON.parse(fs.readFileSync(p, "utf8")); } catch { return null; } };
+const slugTts = () => readJSON(path.join(HOME, "data", "k-chan", "config.json"))?.voice?.slugTts;
+
+if (process.argv[2] === "tts") {
+  const [, , , terminal, cwd] = process.argv;
+  const tts = slugTts(), s = readJSON(slugFile(terminal));
+  if (!tts?.command || !s?.line) process.exit(0);
+  const ext = /^[a-z0-9]{2,4}$/.test(tts.ext || "") ? tts.ext : "wav";
+  const name = safe(terminal) + "-" + s.t + "." + ext, out = path.join(path.dirname(slugFile(terminal)), name);
+  const who = String(readJSON(path.join(cwd || ".", ".k-chan", "character.json"))?.tts || tts.who || "");
+  const args = ttsArgs(tts.command.map((a) => String(a).replaceAll("{who}", who)), s.line, out);
+  if (!args) process.exit(0);
+  const env = { ...process.env }; delete env.CLAUDECODE; delete env.TMUX;
+  spawnSync(args[0], args.slice(1), { stdio: "ignore", timeout: 120000, windowsHide: true, env });
+  const now = readJSON(slugFile(terminal));
+  if (fs.existsSync(out) && now?.t === s.t) fs.writeFileSync(slugFile(terminal), JSON.stringify({ ...now, audio: name }));
+  // older recordings of this terminal go
+  for (const f of fs.readdirSync(path.dirname(out))) if (f !== name && f.startsWith(safe(terminal) + "-") && !f.endsWith(".json")) try { fs.unlinkSync(path.join(path.dirname(out), f)); } catch {}
+  process.exit(0);
+}
 
 const terminal = process.env.HC_TERMINAL_ID;
 if (!terminal) process.exit(0);
-const HOME = process.env.HERDR_APP_HOME || path.join(os.homedir(), ".config", "herdr-app");
-const file = path.join(HOME, "data", "k-chan", "slugs", String(terminal).replace(/[^\w.-]/g, "_") + ".json");
+const file = slugFile(terminal);
 
 /** The last thing the assistant wrote: from the hook's input, else the transcript's tail. */
 function lastReply(input) {
@@ -46,6 +76,8 @@ try {
     if (line) {
       fs.mkdirSync(path.dirname(file), { recursive: true });
       fs.writeFileSync(file, JSON.stringify({ line, t: Date.now() }));
+      if (slugTts()?.command) spawn(process.execPath, [fileURLToPath(import.meta.url), "tts", terminal, input.cwd || process.cwd()],
+        { detached: true, stdio: "ignore", windowsHide: true }).unref();
     }
   }
 } catch {}

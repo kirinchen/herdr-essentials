@@ -254,6 +254,9 @@ struct Spec {
     /// Tell the page where the mouse is, anywhere on the desktop (`float.onPointer`), about 20 times
     /// a second while it moves: so a character can look at it.
     pointer: bool,
+    /// Bring the window to the top of the always-on-top windows when this number changes, without
+    /// taking the keyboard (`focus` does take it): e.g. to stay over another float that just opened.
+    raise: u64,
 }
 
 impl Default for Spec {
@@ -282,6 +285,7 @@ impl Default for Spec {
             focus: false,
             glide_ms: 0.0,
             pointer: false,
+            raise: 0,
         }
     }
 }
@@ -1089,6 +1093,9 @@ fn apply(dir: &Path, f: &mut Float, spec: Spec) {
     if spec.topmost != old.topmost {
         f.window.set_always_on_top(spec.topmost);
     }
+    if spec.raise != old.raise {
+        raise(f, spec.topmost);
+    }
     if spec.frame != old.frame {
         f.window.set_decorations(spec.frame);
         let _ = f.webview.evaluate_script(&format!("window.__floatFrameless = {}", !spec.frame));
@@ -1137,6 +1144,22 @@ fn take_focus(dir: &Path, f: &mut Float) {
     let _ = f.webview.evaluate_script("var e = document.querySelector('[autofocus]'); if (e) e.focus();");
     f.spec.focus = false;
     remember(dir, f);
+}
+
+/// Puts the window above the others without taking the keyboard. Windows: asking for topmost again
+/// moves it to the top of that band. Linux: the window manager's keep-above again, and a plain raise
+/// (all there is without a window manager).
+fn raise(f: &Float, topmost: bool) {
+    f.window.set_always_on_top(false);
+    f.window.set_always_on_top(topmost);
+    #[cfg(target_os = "linux")]
+    {
+        use gtk::prelude::WidgetExt;
+        use tao::platform::unix::WindowExtUnix;
+        if let Some(w) = f.window.gtk_window().window() {
+            w.raise();
+        }
+    }
 }
 
 /// Takes the window's minimized state into the spec (the person minimized or restored it).

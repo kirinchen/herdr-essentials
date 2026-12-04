@@ -15,7 +15,7 @@ test("cat: every state has art, every line its own sound, nothing in the SVGs th
   try {
     execFileSync(process.execPath, [MAKE, out]);
     const def = JSON.parse(fs.readFileSync(path.join(out, "character.json"), "utf8"));
-    for (const s of ["idle", "working", "blocked", "done", "move", "drag", "pet"]) {
+    for (const s of ["idle", "working", "blocked", "done", "move", "drag", "pet", "eat", "poke", "hunt"]) {
       const st = def.states[s];
       assert.ok(st, s);
       assert.equal(L.animOf(s, def).file, `anim/${s}.svg`);
@@ -31,7 +31,7 @@ test("cat: every state has art, every line its own sound, nothing in the SVGs th
         }
       }
     }
-    for (const s of ["done", "blocked", "drag", "pet"]) assert.ok(def.states[s].lines?.length >= 2, s);
+    for (const s of ["done", "blocked", "drag", "pet", "eat", "poke", "hunt"]) assert.ok(def.states[s].lines?.length >= 2, s);
     assert.ok(L.checkState(def, "pet").ok);
   } finally { fs.rmSync(out, { recursive: true, force: true }); }
 });

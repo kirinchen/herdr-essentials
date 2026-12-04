@@ -16,17 +16,20 @@ Right-clicking the character opens the same window for its Space. A Space on ano
 ## What you see
 
 - One borderless, always-on-top window per Space, 260 × 340: bottom-right of the screen the first time (the next Space's goes to its left), then wherever you last dragged that Space's window. At most 3 open (`config.json` `window.max`); a new one closes the one that popped up longest ago.
-- Top line: a status dot, the terminal's name, 🔊 (mute), – (fold into a 64px round button with the character's face), ✕.
+- Top line: a status dot, the terminal's name (click it: go to that terminal), 🔊 (mute), – (fold into a 64px round button with the character's face), ✕.
 - A speech bubble with the line, and "還有 N 個也做完了" when more than one finished.
 - The character pops in, waves, and talks: the agent's own sound file (`state … --voice`), else the state's voice file, else a text-to-speech command if you set one, else a babble made from the line (the webview has no text-to-speech).
-- Below: a text box. Enter sends the text to that terminal (`hc send`).
-- With k-lens installed, a 🔍 in the top line: capture part of the screen and mark it up; the PNG's path goes into the text box (copied to the terminal's machine first when it is another one), for you to add a question and send.
+- Below, three buttons:
+  - **🔍 放大鏡** (with k-lens installed): capture part of the screen and mark it up; the PNG's path is pasted into that terminal, no Enter (copied to the terminal's machine first when it is another one), for you to add a question. While you pick, the character stays over k-lens's mask (k-float `raise`) and plays its state `hunt`.
+  - **🐟 餵食**: a fish flies into its mouth; it plays `eat`.
+  - **✋ 摸摸**: a hand strokes its head; it plays `pet`.
+  - A character without one of those states hops and says its line.
 
 ## How it behaves
 
 - Already-done terminals stay quiet when the watcher starts; only new finishes pop up.
 - **Notify states** (built in: `done` and `blocked`; the config window's 通知 box, `set-state NAME --notify on|off`): the window walks from its place to the top middle of that screen (`config.json` `notify.place`: `top` | `center`), stays `notify.seconds` (6), shows idle and walks back. Walking plays the state `move` (art facing right; walking left mirrors it); a character without one hops along. Drag it during the walk and it stays where you put it.
-- Click the character: Herdr shows that agent (`herdr-app do agent.focus`) and the window goes.
+- Click the character: it reacts (state `poke`: the cat jumps, 「喵!?」); the window stays. Click the terminal's name to have Herdr show that agent (`herdr-app do agent.focus`); the window goes.
 - Look at the terminal some other way (its status goes done → idle) and the window goes by itself.
 - Drag the character to move the window (a release without moving is a click). While dragged it plays the state `drag` (art facing right, mirrored when going left); without one, it swings. Picked up, it says one of `drag`'s lines (with its voice file when they pair up): "put me down!".
 - **Petting:** rest the mouse on a character that has a state `pet` and it plays that and says one of its lines (the cat purrs); move away and it goes back.
@@ -92,7 +95,7 @@ Keep characters, animations and voices out of this repo unless their license all
 
 ### The built-in cat
 
-`k-chan/characters/cat/make.mjs` makes a whole character by code, no images or recordings: an orange cat whose states are SVGs animated with CSS (idle, working on a tiny laptop, blocked with a question mark, done waving, move hopping, drag scruffed and kicking, pet purring), and whose sounds are synthesised (meows short and long, a questioning meow, a trill, chirps, a scared yowl, a hiss, purring). `./install.sh` writes it to `<App home>/data/k-chan/characters/cat/`; pick 「cat」 in a Space's config window (a repo's own `.k-chan/` still comes first). `sounds/` there has each sound on its own.
+`k-chan/characters/cat/make.mjs` makes a whole character by code, no images or recordings: an orange cat whose states are SVGs animated with CSS (idle, working on a tiny laptop, blocked with a question mark, done waving, move hopping, drag scruffed and kicking, pet purring, eat chewing a fish, poke startled, hunt crouched and wiggling), and whose sounds are synthesised (meows short and long, a questioning meow, a trill, chirps, chattering at prey, munching, a scared yowl, a hiss, purring). `./install.sh` writes it to `<App home>/data/k-chan/characters/cat/`; pick 「cat」 in a Space's config window (a repo's own `.k-chan/` still comes first). `sounds/` there has each sound on its own.
 
 ### A real voice
 

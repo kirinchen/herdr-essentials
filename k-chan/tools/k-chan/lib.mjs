@@ -286,16 +286,21 @@ export function nextSpec(old, { html, data, place, look = {}, reopen = true, tra
     else if (DEFAULT_OPACITY[k] == null) delete spec[k];
     else spec[k] = DEFAULT_OPACITY[k];
   }
+  if (!old || old.width !== WIN.width || old.height !== WIN.height) {   // a window from an older size grows too
+    spec.width = WIN.width;
+    spec.height = WIN.height;
+  }
   if (!old) {
-    spec.width = 260;
-    spec.height = 340;
     if (place && Number.isFinite(place.x) && Number.isFinite(place.y)) { spec.x = place.x; spec.y = place.y; }
   }
   return spec;
 }
 
 /** Bottom-right corner of a screen of the given size, with a margin. */
-export function cornerPlace(screen, w = 260, h = 340, margin = 24) {
+/** The character window's size: the bubble, the character and the row of buttons. */
+export const WIN = { width: 260, height: 340 };
+
+export function cornerPlace(screen, w = WIN.width, h = WIN.height, margin = 24) {
   if (!screen || !(screen.width > w) || !(screen.height > h)) return null;
   return { x: screen.width - w - margin, y: screen.height - h - margin - 40 };
 }
@@ -310,7 +315,7 @@ export function windowName(space) {
  * Where a new window goes when it has no place of its own: the base corner, else the first slot to
  * its left (then the row above) that no open window covers.
  */
-export function stackPlace(base, open, w = 260, h = 340, gap = 12) {
+export function stackPlace(base, open, w = WIN.width, h = WIN.height, gap = 12) {
   if (!base) return null;
   const free = (p) => !open.some((o) => Number.isFinite(o?.x) && Number.isFinite(o?.y) && Math.abs(o.x - p.x) < w && Math.abs(o.y - p.y) < h);
   for (let row = 0; row < 3; row++) {
@@ -339,7 +344,7 @@ export function isNotify(character, state) {
  * Where a notification goes: on the screen holding the window's home (else the first screen),
  * "top" (default: top middle) or "center". Screens are k-float's screens.json, logical pixels.
  */
-export function notifySpot(screens, home, place = "top", w = 260, h = 340) {
+export function notifySpot(screens, home, place = "top", w = WIN.width, h = WIN.height) {
   const list = Array.isArray(screens) ? screens.filter((s) => s && [s.x, s.y, s.width, s.height].every(Number.isFinite)) : [];
   if (!list.length) return null;
   const cx = (home?.x ?? 0) + w / 2, cy = (home?.y ?? 0) + h / 2;

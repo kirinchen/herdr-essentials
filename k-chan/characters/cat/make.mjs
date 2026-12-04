@@ -37,6 +37,8 @@ function eyes(kind) {
       <path d="M152 89 L134 98 L152 107" fill="none" stroke="${C.eye}" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>`;
     case "worried": return `<g class="c-blink">${open}</g>
       <path d="M86 81 L106 75" stroke="${C.line}" stroke-width="3.5" stroke-linecap="round"/><path d="M154 81 L134 75" stroke="${C.line}" stroke-width="3.5" stroke-linecap="round"/>`;
+    case "big": return pair((x) => `<ellipse cx="${x}" cy="98" rx="11.5" ry="13.5" fill="${C.eye}"/><circle cx="${x + 4}" cy="92" r="4.6" fill="#fff"/><circle cx="${x - 4}" cy="104" r="2.2" fill="#fff"/>`);
+    case "wide": return pair((x) => `<circle cx="${x}" cy="97" r="12" fill="#fff" stroke="${C.eye}" stroke-width="3"/><circle cx="${x}" cy="97" r="4.5" fill="${C.eye}"/>`);
     case "down": return `<g transform="translate(0 4)"><g class="c-blink">${open}</g></g>`;
     default: return `<g class="c-blink">${open}</g>`;
   }
@@ -170,6 +172,37 @@ const STATES = {
   ${sweat(184, 66, 0, 0.9)}${sweat(54, 72, 0.45, 0.9)}
   <text class="c-bang" x="190" y="40" font-family="sans-serif" font-weight="900" font-size="30" fill="#ff5a5a" stroke="#fff" stroke-width="2">!!</text>`),
 
+  eat: svg(`
+.c-chomp{transform-origin:120px 140px;animation:c-chomp .26s ease-in-out infinite}
+@keyframes c-chomp{50%{transform:translateY(3px) rotate(-2deg)}}
+.c-fish{transform-origin:150px 124px;animation:c-nibble .26s ease-in-out infinite}
+@keyframes c-nibble{50%{transform:rotate(8deg) translateX(-2px)}}
+.c-nom{animation:c-float 1.3s ease-out infinite;opacity:0}
+@keyframes c-float{0%{transform:translateY(0);opacity:0}25%{opacity:1}100%{transform:translateY(-30px);opacity:0}}`,
+    `${tail(TAIL.up)}<g class="c-breathe">${body(paw(104, 194) + paw(136, 194))}<g class="c-chomp">${head({ eye: "happy", mouthKind: "open", blush: 0.9 })}</g></g>
+  <g class="c-fish"><path d="M128 124 Q146 110 166 122 Q146 134 128 124 Z" fill="#8fb8de" stroke="${C.line}" stroke-width="2.5"/>
+    <path d="M166 122 L180 112 L178 132 Z" fill="#8fb8de" stroke="${C.line}" stroke-width="2.5" stroke-linejoin="round"/><circle cx="136" cy="122" r="2" fill="${C.line}"/></g>
+  <text class="c-nom" x="186" y="76" font-family="sans-serif" font-weight="900" font-size="18" fill="#ff8a3d">嚼</text>
+  <text class="c-nom" x="34" y="86" font-family="sans-serif" font-weight="900" font-size="15" fill="#ff8a3d" style="animation-delay:.65s">嚼</text>`),
+
+  poke: svg(`
+.c-jump{transform-origin:120px 210px;animation:c-jump .7s cubic-bezier(.3,1.5,.5,1) 1 both}
+@keyframes c-jump{0%{transform:translateY(0) scale(1)}25%{transform:translateY(-22px) scale(.96,1.06)}60%{transform:translateY(0) scale(1.05,.95)}100%{transform:none}}
+.c-tail{animation-duration:.25s}
+.c-bang{animation:c-bob .3s ease-in-out infinite alternate}
+@keyframes c-bob{to{transform:translateY(-4px)}}`,
+    `<g class="c-jump">${tail(TAIL.high)}${body(paw(104, 194) + paw(136, 194))}${head({ eye: "wide", mouthKind: "small" })}</g>
+  <text class="c-bang" x="196" y="46" font-family="sans-serif" font-weight="900" font-size="34" fill="#ff5a5a" stroke="#fff" stroke-width="2">!</text>`),
+
+  hunt: svg(`
+.c-crouch{transform-origin:120px 210px;transform:scale(1.06,.86)}
+.c-wiggle{transform-origin:120px 200px;animation:c-wiggle .22s ease-in-out infinite alternate}
+@keyframes c-wiggle{from{transform:translateX(-3px) rotate(-1deg)}to{transform:translateX(3px) rotate(1deg)}}
+.c-tail{transform-origin:162px 182px;animation:c-flick .4s ease-in-out infinite}
+@keyframes c-flick{0%,100%{transform:rotate(-4deg)}50%{transform:rotate(9deg)}}`,
+    `<g class="c-crouch"><g class="c-wiggle">${tail(TAIL.low)}${body(paw(98, 196) + paw(142, 196))}</g></g>
+  <g transform="translate(0 16)">${head({ eye: "big", mouthKind: "small", earPose: "up", blush: 0.4 })}</g>`),
+
   pet: svg(`
 .c-purr{animation:c-purr .07s linear infinite}
 @keyframes c-purr{0%,100%{transform:translateY(0)}50%{transform:translateY(.7px)}}
@@ -240,6 +273,12 @@ function purr(dur = 3) {
   }
   return out;
 }
+// A bite: a short burst of filtered noise.
+function crunch() {
+  const n = Math.floor(0.07 * SR), out = new Float32Array(n), f = svf();
+  for (let i = 0; i < n; i++) { const sec = i / SR; out[i] = f(rnd(), 1800, 0.9).band * Math.exp(-sec * 55); }
+  return out;
+}
 function hiss(dur = 0.7) {
   const n = Math.floor(dur * SR), out = new Float32Array(n), f = svf();
   for (let i = 0; i < n; i++) { const sec = i / SR, x = rnd(); out[i] = (x - f(x, 3800, 0.6).low) * 0.35 * Math.min(1, sec / 0.05) * Math.min(1, (dur - sec) / 0.25); }
@@ -265,11 +304,14 @@ const S = {
   meowAsk: () => meow({ dur: 0.55, f0: [[0, 520], [0.6, 600], [1, 860]], vowel: [[0, 0], [0.5, 1], [1, 0.6]] }),
   trill: () => meow({ dur: 0.42, f0: [[0, 520], [1, 760]], vowel: [[0, 1.6], [1, 1]], trill: 28, breath: 0.04 }),
   chirp: () => meow({ dur: 0.12, f0: [[0, 900], [1, 1250]], vowel: [[0, 0], [1, 1]], gain: 0.7 }),
+  // chattering at prey: very short chirps, fast
+  chatter: () => join(...Array.from({ length: 9 }, (_, i) => [meow({ dur: 0.055, f0: [[0, 950 + (i % 2) * 120], [1, 1150]], vowel: [[0, 0.3], [1, 1]], gain: 0.7 }), gap(0.035)]).flat()),
+  munch: () => join(...Array.from({ length: 6 }, (_, i) => [crunch(), gap(0.11 + (i % 2) * 0.04)]).flat()),
   yowl: () => meow({ dur: 0.85, f0: [[0, 700], [0.2, 1050], [0.6, 980], [1, 640]], vowel: [[0, 0.2], [0.3, 1], [1, 2]], vib: 11, harsh: 0.9, breath: 0.15 }),
 };
 const SOUNDS = {                                             // each sound on its own too, for the video
   "meow-short": S.mew(), meow: S.meow(), "meow-long": S.meowLong(), "meow-ask": S.meowAsk(),
-  trill: S.trill(), chirp: S.chirp(), yowl: S.yowl(), hiss: hiss(), "purr-short": purr(2.4), "purr-long": purr(5),
+  trill: S.trill(), chirp: S.chirp(), yowl: S.yowl(), chatter: S.chatter(), munch: S.munch(), hiss: hiss(), "purr-short": purr(2.4), "purr-long": purr(5),
 };
 // [line, sound] per state; line i is said with sound i.
 const SAY = {
@@ -278,12 +320,16 @@ const SAY = {
   blocked: [["喵嗚——卡住了，來幫我", S.meowLong()], ["喵?(歪頭)要你決定", S.meowAsk()], ["喵!喵!過來一下", join(S.meow(), gap(0.18), S.meow())]],
   done: [["喵~做完了!", S.meow()], ["喵喵喵!快來看", join(S.mew(), gap(0.1), S.mew(), gap(0.1), S.meow())], ["咪嗚~換你驗收", join(S.trill(), gap(0.05), S.meow())]],
   drag: [["喵嗚!放我下來!", S.yowl()], ["嘶——不要拎我!", join(hiss(), gap(0.05), S.mew())], ["喵哈哈好癢!", join(S.chirp(), gap(0.05), S.chirp(), gap(0.05), S.trill(), gap(0.05), S.chirp())]],
+  eat: [["嚼嚼…好吃!", join(S.munch(), gap(0.1), S.trill())], ["喵~還要!", join(S.munch(), gap(0.1), S.meow())]],
+  poke: [["喵!?", S.chirp()], ["幹嘛戳我~", S.meowAsk()], ["嗯?叫我嗎", S.trill()]],
+  hunt: [["…(盯)", S.chatter()], ["喀喀喀喀!有獵物!", join(S.chatter(), gap(0.15), S.chatter())]],
   pet: [["呼嚕呼嚕…", purr(4)], ["咪~再摸一下", mix(purr(3.2), S.trill(), 2.2, 0.6)]],
 };
 
 // ---------------------------------------------------------------- write the character
 const DESCRIBE = { idle: "坐著，尾巴慢慢甩、會眨眼", working: "在小筆電上敲鍵盤", blocked: "歪頭、耳朵往後、頭上一個問號",
-  done: "跳一跳、揮手、瞇眼笑", move: "蹦蹦跳跳走過去", drag: "被拎起來：腳亂踢、冒汗、尾巴晃", pet: "滑鼠停在貓身上:瞇眼呼嚕、冒愛心" };
+  done: "跳一跳、揮手、瞇眼笑", move: "蹦蹦跳跳走過去", drag: "被拎起來：腳亂踢、冒汗、尾巴晃",
+  eat: "🐟 餵食：叼著魚嚼嚼", poke: "被點一下：嚇一跳跳起來", hunt: "🔍 框選時：趴低盯著、屁股扭、喀喀叫", pet: "滑鼠停在貓身上:瞇眼呼嚕、冒愛心" };
 for (const d of ["anim", "voice", "sounds"]) fs.mkdirSync(path.join(OUT, d), { recursive: true });
 const states = {};
 for (const [name, art] of Object.entries(STATES)) {

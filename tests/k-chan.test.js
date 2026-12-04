@@ -50,7 +50,7 @@ test("labels: name, else the folder, else the address", () => {
 
 test("the spec keeps the place the helper wrote back, pops open, never takes the keyboard", () => {
   const first = L.nextSpec(null, { html: "<p>", data: { seq: 1 }, place: { x: 10, y: 20 } });
-  assert.deepEqual([first.x, first.y, first.width, first.height, first.topmost, first.frame, first.focus], [10, 20, 260, 340, true, false, false]);
+  assert.deepEqual([first.x, first.y, first.width, first.height, first.topmost, first.frame, first.focus], [10, 20, L.WIN.width, L.WIN.height, true, false, false]);
   const again = L.nextSpec({ ...first, x: 500, y: 600, collapsed: true, minimized: true }, { html: "<p>", data: { seq: 2 }, place: { x: 0, y: 0 } });
   assert.deepEqual([again.x, again.y, again.collapsed, again.minimized, again.data.seq], [500, 600, false, false, 2]);
 });
@@ -202,7 +202,7 @@ test("notifying: done and blocked by default; the spot is on the home's screen; 
   const screens = [{ x: 0, y: 0, width: 1920, height: 1080 }, { x: 1920, y: 0, width: 1280, height: 1024 }];
   assert.deepEqual(L.notifySpot(screens, { x: 1636, y: 676 }), { x: 830, y: 48 });
   assert.deepEqual(L.notifySpot(screens, { x: 2900, y: 600 }), { x: 2430, y: 48 });
-  assert.deepEqual(L.notifySpot(screens, { x: 100, y: 100 }, "center"), { x: 830, y: 370 });
+  assert.deepEqual(L.notifySpot(screens, { x: 100, y: 100 }, "center"), { x: 830, y: (1080 - L.WIN.height) / 2 });
   assert.equal(L.notifySpot([], { x: 0, y: 0 }), null);
   assert.equal(L.travelMs({ x: 0, y: 0 }, { x: 3, y: 4 }), 0);
   assert.equal(L.travelMs({ x: 0, y: 0 }, { x: 100, y: 0 }), 500);

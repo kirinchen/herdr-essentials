@@ -18,9 +18,11 @@
   .bubble:after { content: ""; position: absolute; bottom: -7px; left: 50%; margin-left: -7px; border: 7px solid transparent; border-bottom: 0; border-top-color: #fff; }
   .bubble small { display: block; color: #888; font-size: 11px; margin-top: 2px; }
   .char { position: absolute; left: 0; right: 0; top: 96px; height: 196px; display: grid; place-items: end center; cursor: pointer; }
-  .bar { position: absolute; left: 8px; right: 8px; bottom: 8px; display: flex; gap: 6px; }
-  .bar input { flex: 1; min-width: 0; border: 1px solid #d8d4e8; border-radius: 16px; padding: 6px 10px; font: inherit; background: #fff; user-select: text; }
-  .bar button { width: 30px; height: 30px; border-radius: 50%; border: 0; background: #7c6cf0; color: #fff; font-size: 14px; cursor: pointer; }
+  .acts { position: absolute; left: 8px; right: 8px; bottom: 8px; display: flex; gap: 6px; }
+  .acts button { flex: 1; height: 30px; border-radius: 15px; border: 0; background: #7c6cf0; color: #fff; font: inherit; font-size: 13px; cursor: pointer; }
+  .acts button:hover { background: #6857e6; }
+  #who { cursor: pointer; } #who:hover { text-decoration: underline; }
+  .toss { position: absolute; left: 0; top: 0; font-size: 26px; pointer-events: none; z-index: 5; }
   /* pop in, then wave */
   .pop { animation: pop .5s cubic-bezier(.3,1.6,.5,1); }
   @keyframes pop { from { transform: translateY(40px) scale(.7); opacity: 0; } to { transform: none; opacity: 1; } }
@@ -43,12 +45,12 @@
   body.collapsed { background: transparent !important; }
 </style>
 <div class="full">
-  <div class="chip"><span class="dot"></span><b id="who">k-chan</b><span id="st">· done</span><span class="sp"></span>
-    <button id="lens" title="擷取畫面:框一塊、畫記號,貼進下面的輸入框" hidden>🔍</button><button id="mute" title="靜音 / 出聲">🔊</button><button id="min" title="收起">–</button><button id="x" title="關掉">✕</button></div>
+  <div class="chip"><span class="dot"></span><b id="who" title="跳到那個 terminal">k-chan</b><span id="st">· done</span><span class="sp"></span>
+    <button id="mute" title="靜音 / 出聲">🔊</button><button id="min" title="收起">–</button><button id="x" title="關掉">✕</button></div>
   <div class="bubble"><span id="line">…</span><small id="more"></small></div>
   <!-- no title: its tooltip is a window of its own, over the character (it ends petting, and shows in videos) -->
   <div class="char" id="char" data-float-drag-click></div>
-  <div class="bar"><input id="say" placeholder="打字給它…(Enter 送出)"><button id="send" title="送進那個 terminal">➤</button></div>
+  <div class="acts"><button id="lens" hidden>🔍 放大鏡</button><button id="feed">🐟 餵食</button><button id="petb">✋ 摸摸</button></div>
 </div>
 <div class="mini" id="mini" data-float-drag-click title="點開"></div>
 <script>
@@ -218,9 +220,13 @@ float.onData((d) => {
   $("more").textContent = d.more || "";
   $("mute").textContent = muted ? "🔇" : "🔊";
   $("lens").hidden = !d.lens;                               // k-lens is installed
-  if (d.draft && d.draft.n !== lastDraft) {                 // a capture came back: its path goes in the text box
-    lastDraft = d.draft.n;
-    if (lastDraft > 0) { const s = $("say"); s.value = d.draft.text + s.value.trimStart(); s.focus(); s.setSelectionRange(s.value.length, s.value.length); }
+  if (d.note && d.note.n !== lastNote) {                    // the watcher has something to say (a capture went in)
+    lastNote = d.note.n;
+    if (lastNote > 0) $("line").textContent = d.note.text;
+  }
+  if (!!d.lensing !== lensOn) {                             // k-lens is capturing: the character is over its mask, hunting
+    lensOn = !!d.lensing;
+    if (lensOn) react("hunt"); else { endReact(); }
   }
   // the Space's background as rgba() with its opacity (the watcher built it); else the default gradient.
   // The character has its own opacity.
@@ -293,6 +299,45 @@ function say(s) {
   a.play().catch(() => {});
   return (saying = a);
 }
+// Reactions: a state of the character's own (pet, eat, poke, hunt) played for a while with one of its
+// lines; a character without it hops and says its line.
+let reactTimer = null;
+function react(name, secs) {
+  const a = cur.acts?.[name];
+  clearTimeout(reactTimer); reactTimer = null;
+  if (a?.anim) play(a.anim);
+  else { const c = $("char"); c.classList.remove("pop"); void c.offsetWidth; c.classList.add("pop"); }
+  say(pick(a?.says) || { line: cur.line });
+  if (secs) reactTimer = setTimeout(endReact, secs * 1000);
+}
+function endReact() {
+  clearTimeout(reactTimer); reactTimer = null;
+  if (saying && !lensOn) { saying.pause(); saying = null; }
+  $("line").textContent = cur.line || "";
+  if (!dragFace && !petting) enter(cur, false);
+}
+// 🐟: a fish is thrown in an arc into its mouth, then it eats.
+function feed() {
+  stopPet();
+  const f = document.createElement("div"); f.className = "toss"; f.textContent = "🐟";
+  document.querySelector(".full").append(f);
+  const r = $("char").getBoundingClientRect(), mx = r.left + r.width / 2 - 14, my = r.top + r.height * 0.52;
+  const go = f.animate([
+    { transform: `translate(${innerWidth - 30}px, ${innerHeight - 50}px) rotate(0deg)` },
+    { transform: `translate(${mx + 50}px, ${r.top - 20}px) rotate(220deg)`, offset: 0.55 },
+    { transform: `translate(${mx}px, ${my}px) rotate(380deg) scale(.6)` },
+  ], { duration: 850, easing: "ease-in-out" });
+  go.onfinish = () => { f.remove(); react("eat", 3.4); };
+}
+// ✋: a hand strokes its head for a few seconds.
+function petHand() {
+  const h = document.createElement("div"); h.className = "toss"; h.textContent = "✋";
+  document.querySelector(".full").append(h);
+  const r = $("char").getBoundingClientRect(), x = r.left + r.width / 2 - 14, y = r.top + r.height * 0.22;
+  h.animate([0, 1, 0, 1, 0, 1, 0].map((k) => ({ transform: `translate(${x - 28 + k * 56}px, ${y + k * 4}px) rotate(${k ? 12 : -12}deg)` })),
+    { duration: 3200, easing: "ease-in-out" }).onfinish = () => h.remove();
+  react("pet", 3.4);
+}
 // Petting: the mouse rests on the character (a character with a "pet" state): it plays that and purrs.
 let petting = false, petTimer = null;
 function stopPet() {
@@ -306,31 +351,25 @@ function stopPet() {
 $("char").addEventListener("mouseenter", () => {
   clearTimeout(petTimer);
   petTimer = setTimeout(() => {
-    if (!cur.pet || dragFace || cur.moving || petting) return;
+    if (!cur.acts?.pet || dragFace || cur.moving || petting || reactTimer || lensOn) return;
     petting = true;
-    play(cur.pet.anim);
-    say(pick(cur.pet.says));
+    react("pet");
   }, 450);
 });
-$("char").addEventListener("mouseleave", stopPet);
+$("char").addEventListener("mouseleave", () => { if (petting) { stopPet(); } else clearTimeout(petTimer); });
 $("char").addEventListener("mousedown", () => clearTimeout(petTimer));
 
 // ---- what you do, back to the watcher
-$("char").addEventListener("click", () => float.send({ act: "go", address: cur.address }));
+$("char").addEventListener("click", () => { stopPet(); react("poke", 2.2); });   // poked: it reacts (the name goes to the terminal)
 $("mini").addEventListener("click", () => float.expand());
 // right-click the character: this Space's k-chan settings
 $("char").addEventListener("contextmenu", (e) => { e.preventDefault(); float.send({ act: "config", address: cur.address }); });
 $("min").addEventListener("click", () => float.collapse({ width: 64, height: 64 }));
 $("x").addEventListener("click", () => float.send({ act: "close" }));
-let lastDraft = 0;
+let lastNote = 0, lensOn = false;
 $("lens").addEventListener("click", () => float.send({ act: "lens", address: cur.address }));
+$("who").addEventListener("click", () => float.send({ act: "go", address: cur.address }));
+$("feed").addEventListener("click", feed);
+$("petb").addEventListener("click", petHand);
 $("mute").addEventListener("click", () => { muted = !muted; $("mute").textContent = muted ? "🔇" : "🔊"; float.send({ act: "mute", on: muted }); });
-function send() {
-  const text = $("say").value.trim(); if (!text) return;
-  float.send({ act: "send", address: cur.address, text });
-  $("say").value = "";
-  $("line").textContent = "收到,幫你送過去了!"; $("more").textContent = "";
-}
-$("send").addEventListener("click", send);
-$("say").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) send(); });
 </script>

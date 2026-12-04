@@ -282,7 +282,7 @@ async function show(t, from, to, { reopen = true, line = null, voice = null, mov
   const saying = line ? { line, voice: undefined } : L.pickSaying(to, name, def);
   const said = saying.line;
   const data = {
-    seq, state: to, name, address: t.address, lens: fs.existsSync(LENS),
+    seq, state: to, name, address: t.address, lens: fs.existsSync(LENS), lensing: lensing === key,
     line: said,
     more: to === "done" && others.length ? `還有 ${others.length} 個也做完了` : "",
     voice: muted || !reopen ? null : await voiceFor(cfg, def, to, said, voice, saying.voice),
@@ -295,7 +295,9 @@ async function show(t, from, to, { reopen = true, line = null, voice = null, mov
     muted,
     drag: animData(def, "drag"),                             // while you drag the window
     dragSays: saysOf(def, "drag", muted),                    // …and what it says when picked up
-    pet: animData(def, "pet") ? { anim: animData(def, "pet"), says: saysOf(def, "pet", muted) } : null,   // the mouse resting on it
+    // reactions, when the character has those states: pet (the mouse rests on it, ✋), eat (🐟), poke (a click), hunt (🔍)
+    acts: Object.fromEntries(["pet", "eat", "poke", "hunt"].map((k) => [k, { anim: animData(def, k), says: saysOf(def, k, muted) }])
+      .filter(([, a]) => a.anim || a.says.length)),
     // looking at the mouse while idle: the character's look-left / -right / -up / -down, if it has them
     look: Object.fromEntries(["left", "right", "up", "down"].map((k) => [k, animData(def, "look-" + k)]).filter(([, a]) => a)),
     // walking: the move anim; a character without one hops along in the state's own
@@ -432,14 +434,35 @@ async function onEvent(key, e) {
   }
 }
 
-// 🔍: k-lens captures part of the screen; its path (copied over first for a terminal on another
-// machine) goes into the character's text box, for you to add a question and send.
-let lensing = false, drafts = 0;
+// 🔍: k-lens captures part of the screen. Meanwhile the character stays over its mask (k-float
+// `raise`), hunting. The PNG's path (copied over first for a terminal on another machine) is pasted
+// into that terminal, no Enter, the way the k-lens mod does: the clipboard, then terminal.paste.
+let lensing = null, notes = 0;                               // the key of the window whose 🔍 is capturing
+function patchSpec(key, change) {
+  const p = specOf(winOf(key)?.name || L.windowName(key)), spec = readJSON(p);
+  if (!spec?.data) return false;                             // the window went meanwhile
+  change(spec); writeJSON(p, spec); return true;
+}
+function setClipboard(text) {
+  const [cmd, args] = WIN ? ["powershell.exe", ["-NoProfile", "-Command", "$input | Set-Clipboard"]]
+    : process.env.WAYLAND_DISPLAY ? ["wl-copy", []] : ["xclip", ["-selection", "clipboard"]];
+  return new Promise((res) => {
+    const c = spawn(cmd, args, { env: ENV, windowsHide: true, stdio: ["pipe", "ignore", "ignore"] });
+    c.on("error", () => res(false)); c.on("close", (code) => res(code === 0));
+    c.stdin.end(text);
+  });
+}
 function lens(key, address) {
-  if (lensing || !fs.existsSync(LENS)) return;
-  lensing = true;
+  if (lensing !== null || !fs.existsSync(LENS)) return;
+  lensing = key;
+  patchSpec(key, (s) => { s.data.lensing = true; });
+  // k-lens opens its window a moment later: come up over it then (no focus: Esc still reaches k-lens)
+  const raises = [500, 1100, 2000, 3500].map((ms) => setTimeout(() => patchSpec(key, (s) => { s.raise = (s.raise || 0) + 1; }), ms));
+  const say = (text) => patchSpec(key, (s) => { s.data.lensing = false; s.data.note = { n: ++notes, text }; });
   execFile(process.execPath, [LENS, "capture", "--home", HOME], { env: ENV, timeout: 600000, windowsHide: true }, async (err, stdout, stderr) => {
-    lensing = false;
+    lensing = null;
+    raises.forEach(clearTimeout);
+    patchSpec(key, (s) => { s.data.lensing = false; });
     let file = String(stdout || "").trim().split(/\r?\n/).pop();
     if (err || !file) { if (err?.code !== 1) log("k-lens:", String(stderr || err?.message || "").trim().slice(0, 300)); return; }
     let windows = WIN;
@@ -451,11 +474,10 @@ function lens(key, address) {
       file = p; windows = /^[A-Za-z]:\\/.test(p);
     }
     const q = /^[\w.\/@%+=:,~\\-]+$/.test(file) ? file : windows ? `"${file}"` : `'${file.replace(/'/g, "'\\''")}'`;
-    const w = winOf(key), p = specOf(w?.name || L.windowName(key));
-    const spec = readJSON(p);
-    if (!spec?.data) return;                                 // the window went meanwhile
-    spec.data.draft = { n: ++drafts, text: q + " " };
-    writeJSON(p, spec);
+    const pasted = await setClipboard(q + " ") && (await run(APP, ["do", "pane.focus", "--terminal", address])).ok
+      && (await run(APP, ["do", "terminal.paste"])).ok;
+    if (!pasted) log("k-lens: couldn't paste into", address, "-", q);
+    say(pasted ? "截好了，貼進 terminal 了，補一句問題送出吧!" : "截好了:" + q);
   });
 }
 

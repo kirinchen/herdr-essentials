@@ -501,6 +501,17 @@ function readRequests() {
   return { changed, ui };
 }
 
+// `watch.mjs show` while the watcher runs: the watcher opens it, so clicks, typing and 🔍 are heard.
+// It uses one of the Space's real terminals (an agent first) unless an address was given.
+async function showAsked(u) {
+  if (!terms.size) await refresh();
+  const mine = [...terms.values()].filter((t) => t._space === (u.space || null));
+  const pick = mine.find((t) => t.agent && t.agent !== "bash" && !/sh(\.exe)?$|pwsh|powershell/i.test(t.agent)) || mine[0];
+  const address = u.address || pick?.address || "t0";
+  const t = terms.get(address) || { address, _space: u.space || null };
+  await show({ ...t, name: u.name || t.name || config().spaces?.[u.space]?.name || "my-app", _space: u.space || t._space }, "working", "done");
+}
+
 // ---------------------------------------------------------------- the config window
 // One k-float window (config.html) per App home, for one Space at a time: on/off, background,
 // opacity (background and character), and the states (animation, voice, lines; add your own). Opened from k-spaces' Space menu
@@ -762,6 +773,7 @@ async function main() {
         if (u.ui === "config") await openConfig(u.space || null);
         else if (u.ui === "refresh") { await refresh(); await openConfig(confSpace, { raise: false }); }
         else if (u.ui === "changed" && u.space) await settingsChanged(u.space);   // `set` / `set-state` from the command line
+        else if (u.ui === "show") await showAsked(u);                             // `show` from the command line
       }
       if (req.changed || expired) await evaluate();
     } finally { ticking = false; }
@@ -889,8 +901,13 @@ if (cmd === "run") {
   const id = o.space || L.spaceAt(process.cwd(), cfg.spaces, WIN);
   if (o.space && !cfg.spaces?.[id]) { console.error(`k-chan: no Space ${id} in config (spaces lists them)`); process.exit(2); }
   const name = o._[0] || cfg.spaces?.[id]?.name || "my-app";
-  await show({ address: o._[1] || "t0", name, _space: id }, "working", "done");
-  console.log("shown");
+  if (watching()) {                                          // the watcher opens it: then the window answers
+    ask({ ui: "show", space: id || null, name: o._[0] || null, address: o._[1] || null });
+    console.log("shown (by the watcher)");
+  } else {
+    await show({ address: o._[1] || "t0", name, _space: id }, "working", "done");
+    console.log("shown (the watcher is not running: clicks and typing won't do anything)");
+  }
 } else if (cmd === "states") {
   const { def } = hereLook();
   for (const [k, v] of Object.entries(L.statesOf(def))) {

@@ -13,6 +13,30 @@ export function entryOf(f) {
   return { key: `${f.tab}|${pane ?? terminal ?? ""}`, space: f.space ?? null, tab: f.tab, pane, terminal };
 }
 
+const RULE = /^\s*─{8,}/;
+
+/** 畫面文字(hc read)裡 agent 輸入框的內容:Claude Code 是兩條橫線之間、`❯` 開頭那幾行;Codex 是最後一個 `›` 開頭的那段
+ *  (到空行為止)。認不出輸入框 → null;空的輸入框 → ""。只看文字,分不出灰色的提示字,所以要跟進來時的內容比。 */
+export function draftOf(text) {
+  const lines = String(text ?? "").replace(/\u00a0/g, " ").split("\n");
+  const claude = lines.findLastIndex((l) => /^❯( |$)/.test(l));
+  if (claude > 0 && RULE.test(lines[claude - 1])) {
+    const end = lines.findIndex((l, i) => i > claude && RULE.test(l));
+    if (end > claude) return lines.slice(claude, end).map((l, i) => i ? l.trim() : l.replace(/^❯ ?/, "").trim()).filter(Boolean).join("\n");
+  }
+  const codex = lines.findLastIndex((l) => /^› /.test(l) || l === "›");
+  if (codex >= 0) {
+    const end = lines.findIndex((l, i) => i > codex && !l.trim());
+    return lines.slice(codex, end < 0 ? undefined : end).map((l, i) => i ? l.trim() : l.replace(/^› ?/, "").trim()).filter(Boolean).join("\n");
+  }
+  return null;
+}
+
+/** 離開一個 terminal 時:輸入框有字、而且跟進來時不一樣(進來時就有的草稿、灰色提示字都不算)→ 在這裡打過字。 */
+export function typedIn(before, after) {
+  return typeof after === "string" && after !== "" && after !== before;
+}
+
 export class Nav {
   constructor() {
     this.entries = [];
@@ -64,6 +88,11 @@ export class Nav {
     if (states.get(entry.terminal) !== "working" || before.get(entry.terminal) === "working") return false;
     this.lastInput = entry;
     return true;
+  }
+
+  /** 使用者在這個 session 打了字、還沒送出就離開了(main.js 讀畫面判斷,見 draftOf / typedIn):也算最後輸入。 */
+  typed(entry) {
+    if (entry) this.lastInput = entry;
   }
 
   /** 最後輸入的那個 session;沒有、已經關了、或現在就在那裡 → null。跳過去算一次正常的「看」(會進紀錄)。 */

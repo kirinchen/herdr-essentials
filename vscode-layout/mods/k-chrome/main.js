@@ -4,8 +4,8 @@
 // (nav.js): keys.json binds "k-chrome.back", "k-chrome.forward" and "k-chrome.last-input".
 import { View, div, image, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { theme, run, props, window, shared, setShared, updates, layout, focused, spaces, panes, terminals, nextCommand, notify } from "herdr";
-import { Nav, entryOf } from "./nav.js";
+import { theme, run, props, window, shared, setShared, updates, layout, focused, spaces, panes, terminals, nextCommand, notify, hc } from "herdr";
+import { Nav, entryOf, draftOf, typedIn } from "./nav.js";
 import { check, there } from "./has.js";
 
 function find(node, id) {
@@ -46,12 +46,21 @@ function show(entry) {
   else if (entry.terminal) run("pane.focus", { terminal: entry.terminal });
 }
 
+/** The terminal's input box as draftOf reads it; null when it can't be read. */
+async function box(terminal) {
+  try {
+    const r = await hc(["read", terminal, "--json"]);
+    return r.code === 0 ? draftOf(JSON.parse(r.stdout).text) : null;
+  } catch { return null; }
+}
+
 export default class WorkspaceChrome extends View {
   init(p, cx) {
     // One copy keeps the history: the title bar's (the footer is a second copy of this mod).
     if (p?.footer) return;
     cx.spawn(async (cx) => { await check(["k-pick"]); cx.notify(); });
     this.nav = new Nav();
+    this.watched = null; // { entry, status, before }: the terminal being looked at and its input box when we came in
     cx.spawn(async (cx) => {
       for (;;) {
         const command = await nextCommand();
@@ -64,6 +73,23 @@ export default class WorkspaceChrome extends View {
       }
     });
   }
+  /** 打了字沒按 Enter 也算「最後輸入」:進到一個 terminal 時記下它輸入框的內容,離開時再讀一次,有字又跟進來時不一樣就算。
+   *  它的狀態變了(做完一輪會換提示字)就重記一次。只讀 agent 的輸入框(draftOf),一般 shell 不算。 */
+  draft(here, all) {
+    const status = (t) => all?.find((x) => x?.address === t)?.status ?? null;
+    const w = this.watched;
+    const same = w && here?.terminal === w.entry.terminal && here?.key === w.entry.key;
+    if (same) {
+      const now = status(w.entry.terminal);
+      if (now !== w.status) { w.status = now; if (now !== "working") w.before = box(w.entry.terminal); }
+      return;
+    }
+    if (w) {
+      const left = w;
+      Promise.all([left.before, box(left.entry.terminal)]).then(([before, after]) => { if (typedIn(before, after)) this.nav.typed(left.entry); }).catch(() => {});
+    }
+    this.watched = here?.terminal ? { entry: here, status: status(here.terminal), before: box(here.terminal) } : null;
+  }
   button(id, label, action) {
     const t = theme();
     return div().id(id).size(26).flex_none().flex().items_center().justify_center().rounded(6).text_color(t.muted).hover(s => s.bg(t.hover).text_color(t.foreground))
@@ -73,8 +99,10 @@ export default class WorkspaceChrome extends View {
     const t = theme();
     if (this.nav) {
       const here = entryOf(focused());
-      this.nav.input(terminals(), here);
+      const all = terminals();
+      this.nav.input(all, here);
       this.nav.visit(here);
+      this.draft(here, all);
     }
     const collapsed = narrow();
     if (props()?.footer) {

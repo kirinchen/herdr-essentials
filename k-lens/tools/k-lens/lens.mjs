@@ -3,9 +3,12 @@
 //
 //   node lens.mjs capture [--home <App home>]
 //
-// Takes the whole desktop, opens it full screen in a k-float window (k-lens/page.html): drag a box,
-// mark it up (pen, box, arrow), Enter saves the box as a PNG in the temp folder and prints its path;
-// Esc prints nothing and exits 1. Node 18+, no packages. The k-lens mod and k-chan's 🔍 run this.
+// Windows: one see-through k-float window over each screen (k-lens/page.html, the live desktop under
+// it), placed in device pixels so screens with different scales line up: drag a box, mark it up (pen,
+// box, arrow), Enter closes the windows and only then takes that box off the screen, marks drawn on.
+// Elsewhere: takes the whole desktop first and shows it full screen in one window, same tools.
+// The PNG goes to the temp folder and its path is printed; Esc prints nothing and exits 1.
+// Node 18+, no packages. The k-lens mod and k-chan's 🔍 run this.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -58,7 +61,76 @@ export function desktop(screens) {
   return { x, y, width: Math.max(...s.map((m) => m.x + m.width)) - x, height: Math.max(...s.map((m) => m.y + m.height)) - y };
 }
 
+// A box of the screen (device pixels) as a PNG, a transparent PNG of marks drawn over it (Windows).
+const PS_CUT = (x, y, w, h, marks, out) => [
+  "Add-Type -AssemblyName System.Drawing",
+  "Add-Type -TypeDefinition 'using System.Runtime.InteropServices; public class D { [DllImport(\"user32.dll\")] public static extern bool SetProcessDPIAware(); }'",
+  "[D]::SetProcessDPIAware() | Out-Null",
+  `$i = New-Object Drawing.Bitmap ${w}, ${h}`,
+  `$g = [Drawing.Graphics]::FromImage($i); $g.CopyFromScreen(${x}, ${y}, 0, 0, $i.Size)`,
+  marks ? `$m = [Drawing.Image]::FromFile('${marks.replace(/'/g, "''")}'); $g.DrawImage($m, 0, 0, ${w}, ${h}); $m.Dispose()` : "",
+  `$i.Save('${out.replace(/'/g, "''")}', [Drawing.Imaging.ImageFormat]::Png)`,
+].filter(Boolean).join("; ");
+
+/** Which screens can be covered in device pixels (k-float 0.4.2's screens.json); null: not this way. */
+export function liveScreens(screens) {
+  const s = Array.isArray(screens) ? screens.filter((m) => [m?.px, m?.py, m?.pw, m?.ph, m?.scale].every(Number.isFinite) && m.pw > 0 && m.ph > 0) : [];
+  return s.length ? s : null;
+}
+/** The box a page sent ({ x, y, w, h } in its CSS pixels, at dpr) on screen `m`, in device pixels. */
+export function cutBox(m, box, dpr) {
+  const k = Number.isFinite(dpr) && dpr > 0 ? dpr : m.scale;
+  const x = Math.round(box.x * k), y = Math.round(box.y * k);
+  const w = Math.max(1, Math.min(m.pw - x, Math.round(box.w * k))), h = Math.max(1, Math.min(m.ph - y, Math.round(box.h * k)));
+  return { x: m.px + x, y: m.py + y, w, h };
+}
+
+async function captureLive(screens) {
+  const html = fs.readFileSync(path.join(HERE, "page.html"), "utf8");
+  const ids = screens.map((_, i) => `${ID}-${i}`);
+  const evOf = (id) => path.join(FD, "events", id + ".jsonl"), specOf = (id) => path.join(FD, "windows", id + ".json");
+  fs.mkdirSync(path.join(FD, "windows"), { recursive: true });
+  fs.mkdirSync(path.join(FD, "events"), { recursive: true });
+  screens.forEach((m, i) => {
+    fs.rmSync(evOf(ids[i]), { force: true });
+    fs.writeFileSync(specOf(ids[i]), JSON.stringify({ id: ids[i], html, x: m.px, y: m.py, width: m.pw, height: m.ph, physical: true,
+      frame: false, topmost: true, transparent: true, focus: i === 0, data: { live: true } }));
+  });
+  const r = await run(KFLOAT, ["start", FD]);
+  const closeAll = () => ids.forEach((id) => fs.rmSync(specOf(id), { force: true }));
+  if (!r.ok) { closeAll(); fail("k-float didn't start (is it built? ./install.sh): " + r.stderr.trim()); }
+  const end = Date.now() + WAIT_MS;
+  let answer = null, on = -1;
+  while (!answer && Date.now() < end) {
+    await sleep(120);
+    ids.forEach((id, i) => {
+      let text = ""; try { text = fs.readFileSync(evOf(id), "utf8"); } catch {}
+      for (const line of text.split("\n")) {
+        let e; try { e = JSON.parse(line); } catch { continue; }
+        if (answer) break;
+        if (e.type === "closed" && e.by === "user") answer = { cancel: true };
+        else if (e.type === "message" && e.data && (e.data.cut || e.data.cancel)) { answer = e.data; on = i; }
+      }
+    });
+  }
+  closeAll();                                                  // the windows go before the picture is taken
+  setTimeout(() => ids.forEach((id) => fs.rmSync(evOf(id), { force: true })), 1500);
+  if (!answer?.cut || on < 0) { process.exitCode = 1; return; }
+  await sleep(450);
+  const box = cutBox(screens[on], answer.cut, answer.dpr);
+  const out = path.join(os.tmpdir(), `herdr-lens-${stamp()}.png`);
+  let marks = null;
+  const m = typeof answer.marks === "string" && answer.marks.match(/^data:image\/png;base64,(.+)$/);
+  if (m) { marks = path.join(os.tmpdir(), `herdr-lens-${stamp()}-${process.pid}-marks.png`); fs.writeFileSync(marks, Buffer.from(m[1], "base64")); }
+  const c = await run("powershell.exe", ["-NoProfile", "-Command", PS_CUT(box.x, box.y, box.w, box.h, marks, out)]);
+  if (marks) fs.rmSync(marks, { force: true });
+  if (!c.ok || !fs.existsSync(out)) fail("can't take the picture: " + c.stderr.trim().slice(0, 300));
+  console.log(out);
+}
+
 async function capture() {
+  const live = WIN && !process.env.K_LENS_FROZEN && liveScreens(readJSON(path.join(FD, "screens.json")));
+  if (live) return captureLive(live);
   const full = path.join(os.tmpdir(), `herdr-lens-${stamp()}-${process.pid}-full.png`);
   await shot(full);
   const buf = fs.readFileSync(full);

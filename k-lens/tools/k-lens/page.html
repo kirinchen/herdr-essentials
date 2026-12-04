@@ -4,6 +4,7 @@
 <style>
   html, body { margin: 0; height: 100%; overflow: hidden; background: #000; user-select: none; cursor: crosshair;
     font: 13px system-ui, "Noto Sans CJK TC", "Microsoft JhengHei", sans-serif; }
+  body.live { background: transparent; }
   canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; }
   #bar { position: fixed; display: none; gap: 2px; padding: 4px; border-radius: 8px; background: #1f2230; box-shadow: 0 4px 16px #0008; cursor: default; }
   #bar button { all: unset; min-width: 30px; height: 28px; padding: 0 6px; border-radius: 6px; color: #e8e8f0; text-align: center; cursor: pointer; font-size: 15px; }
@@ -39,14 +40,23 @@
 <script>
 // The desktop picture comes in float.data: { image (PNG data: URL), width, height } (device pixels).
 // Drag a box; mark it up; ✓ sends { png } (the box at full resolution, marks included), ✕ { cancel }.
+// Live ({ live: true }, one see-through window per screen): the real desktop is under the page, so
+// ✓ sends { cut: { x, y, w, h } (CSS pixels), dpr, marks (a PNG of just the marks, the box's size
+// in device pixels) } and lens.mjs takes the picture once the windows are gone.
 const $ = (id) => document.getElementById(id);
 const view = $("view"), ctx = view.getContext("2d"), loupe = $("loupe"), lctx = loupe.getContext("2d");
 const img = new Image();
 let sel = null;                  // { x, y, w, h } in window pixels
 let marks = [];                  // { tool, color, pts: [[x, y], …] }
-let tool = "select", color = "#ff3b30", drag = null, mouse = null, sent = false;
+let tool = "select", color = "#ff3b30", drag = null, mouse = null, sent = false, live = false;
 
-float.onData((d) => { if (d && d.image && img.src !== d.image) img.src = d.image; });
+float.onData((d) => {
+  if (d && d.live && !live) { live = true; document.body.classList.add("live"); document.documentElement.style.background = "transparent"; fit(); draw(); }
+  if (d && d.image && img.src !== d.image) img.src = d.image;
+});
+const ready = () => live || (img.complete && img.naturalWidth);
+const scaleX = () => (live ? devicePixelRatio || 1 : img.naturalWidth / innerWidth);
+const scaleY = () => (live ? devicePixelRatio || 1 : img.naturalHeight / innerHeight);
 img.onload = () => { fit(); draw(); };
 addEventListener("resize", () => { fit(); draw(); });
 function fit() {
@@ -72,11 +82,13 @@ function drawMark(c, m, k = 1) {
   c.restore();
 }
 function draw() {
-  if (!img.complete || !img.naturalWidth) return;
+  if (!ready()) return;
   const W = innerWidth, H = innerHeight;
-  ctx.drawImage(img, 0, 0, W, H);
-  ctx.fillStyle = "rgba(0,0,0,.45)";
+  if (live) ctx.clearRect(0, 0, W, H); else ctx.drawImage(img, 0, 0, W, H);
+  ctx.fillStyle = live ? "rgba(0,0,0,.3)" : "rgba(0,0,0,.45)";
   if (sel && sel.w > 0 && sel.h > 0) {
+    // live: the box is not fully clear, or a see-through window lets the mouse fall through it
+    if (live) { ctx.save(); ctx.fillStyle = "rgba(0,0,0,.02)"; ctx.fillRect(sel.x, sel.y, sel.w, sel.h); ctx.restore(); }
     ctx.fillRect(0, 0, W, sel.y); ctx.fillRect(0, sel.y + sel.h, W, H - sel.y - sel.h);
     ctx.fillRect(0, sel.y, sel.x, sel.h); ctx.fillRect(sel.x + sel.w, sel.y, W - sel.x - sel.w, sel.h);
     ctx.save(); ctx.beginPath(); ctx.rect(sel.x, sel.y, sel.w, sel.h); ctx.clip();
@@ -94,7 +106,7 @@ function place() {
   size.style.display = has ? "block" : "none";
   $("hint").style.display = has ? "none" : "block";
   if (!has) return;
-  const sx = img.naturalWidth / innerWidth, sy = img.naturalHeight / innerHeight;
+  const sx = scaleX(), sy = scaleY();
   size.textContent = `${Math.round(sel.w * sx)} × ${Math.round(sel.h * sy)}`;
   size.style.left = sel.x + "px"; size.style.top = Math.max(0, sel.y - 24) + "px";
   if (bar.style.display === "none") return;
@@ -107,7 +119,7 @@ function place() {
 }
 // The magnifier: the pixels around the mouse at 4x while choosing the box.
 function zoom() {
-  if (!mouse || tool !== "select" || !img.naturalWidth) { loupe.style.display = "none"; return; }
+  if (!mouse || tool !== "select" || live || !img.naturalWidth) { loupe.style.display = "none"; return; }   // live: no pixels to zoom
   const sx = img.naturalWidth / innerWidth, sy = img.naturalHeight / innerHeight, n = 33;
   lctx.imageSmoothingEnabled = false;
   lctx.fillStyle = "#000"; lctx.fillRect(0, 0, 132, 132);
@@ -161,8 +173,18 @@ addEventListener("mouseleave", () => { mouse = null; zoom(); });
 
 function finish() {
   if (sent) return;
-  const sx = img.naturalWidth / innerWidth, sy = img.naturalHeight / innerHeight;
+  const sx = scaleX(), sy = scaleY();
   const r = sel && sel.w > 4 && sel.h > 4 ? sel : { x: 0, y: 0, w: innerWidth, h: innerHeight };   // no box: everything
+  if (live) {
+    const out = document.createElement("canvas");
+    out.width = Math.max(1, Math.round(r.w * sx)); out.height = Math.max(1, Math.round(r.h * sy));
+    const c = out.getContext("2d");
+    c.setTransform(sx, 0, 0, sy, -r.x * sx, -r.y * sy);
+    marks.forEach((m) => drawMark(c, m));
+    sent = true;
+    float.send({ cut: { x: r.x, y: r.y, w: r.w, h: r.h }, dpr: sx, marks: marks.length ? out.toDataURL("image/png") : null });
+    return;
+  }
   const out = document.createElement("canvas");
   out.width = Math.max(1, Math.round(r.w * sx)); out.height = Math.max(1, Math.round(r.h * sy));
   const c = out.getContext("2d");

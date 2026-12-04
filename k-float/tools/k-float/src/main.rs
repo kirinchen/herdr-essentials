@@ -17,7 +17,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::Deserialize;
 use serde_json::{json, Value};
-use tao::dpi::{LogicalPosition, LogicalSize};
+use tao::dpi::{LogicalPosition, LogicalSize, PhysicalPosition, PhysicalSize};
 use tao::event::{Event, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy, EventLoopWindowTarget};
 use tao::window::{ResizeDirection, Window, WindowBuilder, WindowId};
@@ -257,6 +257,9 @@ struct Spec {
     /// Bring the window to the top of the always-on-top windows when this number changes, without
     /// taking the keyboard (`focus` does take it): e.g. to stay over another float that just opened.
     raise: u64,
+    /// `x`, `y`, `width`, `height` are device pixels, for where the window opens: to cover one screen
+    /// exactly when the screens have different scales (screens.json's `px`, `py`, `pw`, `ph`).
+    physical: bool,
 }
 
 impl Default for Spec {
@@ -286,6 +289,7 @@ impl Default for Spec {
             glide_ms: 0.0,
             pointer: false,
             raise: 0,
+            physical: false,
         }
     }
 }
@@ -406,6 +410,25 @@ fn screens(all: impl Iterator<Item = tao::monitor::MonitorHandle>, primary: Opti
         }
     }
     out
+}
+
+/// screens.json: each screen in logical pixels (x, y, width, height), and in device pixels (px, py,
+/// pw, ph) with its scale; primary first.
+fn screens_json(all: impl Iterator<Item = tao::monitor::MonitorHandle>, primary: Option<tao::monitor::MonitorHandle>) -> String {
+    let one = |m: &tao::monitor::MonitorHandle| {
+        let s = m.scale_factor();
+        let (p, z) = (m.position(), m.size());
+        json!({ "x": p.x as f64 / s, "y": p.y as f64 / s, "width": z.width as f64 / s, "height": z.height as f64 / s,
+                "px": p.x, "py": p.y, "pw": z.width, "ph": z.height, "scale": s })
+    };
+    let mut out: Vec<Value> = primary.iter().map(one).collect();
+    for m in all {
+        let v = one(&m);
+        if !out.contains(&v) {
+            out.push(v);
+        }
+    }
+    json!(out).to_string()
 }
 
 /// Some window has a `hoverOpacity`: the pointer thread asks for a look every POINTER_POLL.
@@ -818,8 +841,7 @@ fn run(dir: &Path) -> Result<(), String> {
                     }
                 }
                 // <dir>/screens.json: the screens in logical pixels, primary first, for mods that place windows.
-                let now_screens = json!(screens(target.available_monitors(), target.primary_monitor())
-                    .iter().map(|a| json!({ "x": a.0, "y": a.1, "width": a.2, "height": a.3 })).collect::<Vec<_>>()).to_string();
+                let now_screens = screens_json(target.available_monitors(), target.primary_monitor());
                 if now_screens != last_screens {
                     if fs::write(dir.join("screens.json.tmp"), &now_screens).and_then(|_| fs::rename(dir.join("screens.json.tmp"), dir.join("screens.json"))).is_ok() {
                         last_screens = now_screens;
@@ -963,14 +985,22 @@ fn open(
     let shown = shown_size(spec);
     let mut builder = WindowBuilder::new()
         .with_title(&spec.title)
-        .with_inner_size(LogicalSize::new(shown.0, shown.1))
         .with_always_on_top(spec.topmost)
         .with_decorations(spec.frame)
         .with_transparent(spec.transparent)
         // Only a window asked to take the keyboard gets it on opening (`focus`).
         .with_focused(spec.focus);
+    builder = if spec.physical {
+        builder.with_inner_size(PhysicalSize::new(shown.0, shown.1))
+    } else {
+        builder.with_inner_size(LogicalSize::new(shown.0, shown.1))
+    };
     if let (Some(x), Some(y)) = (spec.x, spec.y) {
-        builder = builder.with_position(LogicalPosition::new(x, y));
+        builder = if spec.physical {
+            builder.with_position(PhysicalPosition::new(x, y))
+        } else {
+            builder.with_position(LogicalPosition::new(x, y))
+        };
     }
     #[cfg(target_os = "linux")]
     {
@@ -987,7 +1017,13 @@ fn open(
     }
     let window = builder.build(target).map_err(|e| e.to_string())?;
     if let (Some(x), Some(y)) = (spec.x, spec.y) {
-        window.set_outer_position(LogicalPosition::new(x, y));
+        if spec.physical {
+            // Once it is on that screen (its scale known): exactly there, exactly that big.
+            window.set_outer_position(PhysicalPosition::new(x, y));
+            window.set_inner_size(PhysicalSize::new(shown.0, shown.1));
+        } else {
+            window.set_outer_position(LogicalPosition::new(x, y));
+        }
     }
     if spec.collapsed {
         hold_size(&window, Some(shown));

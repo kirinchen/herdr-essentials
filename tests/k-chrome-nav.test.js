@@ -1,7 +1,7 @@
 // node --test tests/
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { Nav, entryOf, MAX, SETTLE_MS } from "../vscode-layout/mods/k-chrome/nav.js";
+import { Nav, entryOf, draftOf, typedIn, MAX, SETTLE_MS } from "../vscode-layout/mods/k-chrome/nav.js";
 
 const at = (tab, pane, terminal = `t-${pane}`) => entryOf({ space: "s", tab, pane, terminal, shown: null });
 const A = at("tb1", "p1"), B = at("tb2", "p2"), C = at("tb3", "p3"), D = at("tb4", "p4");
@@ -103,4 +103,34 @@ test("to last input: recorded like any visit; nothing to do when already there o
   assert.equal(go(nav, nav.step(-1, undefined, 20), 21), C);
   assert.equal(nav.toInput(() => false, 30), null);
   assert.equal(nav.lastInput, null);
+});
+
+test("draftOf: Claude Code / Codex 的輸入框;認不出來是 null", () => {
+  const rule = "─".repeat(40);
+  const claude = (box) => ["● 做好了", "", rule, ...box, rule, "  ⏵⏵ bypass permissions on"].join("\n");
+  assert.equal(draftOf(claude(["❯ "])), "");
+  assert.equal(draftOf(claude(["❯ 幫我看一下"])), "幫我看一下");
+  assert.equal(draftOf(claude(["❯ 第一行", "  第二行"])), "第一行\n第二行");
+  assert.equal(draftOf(["› 改一下 README", "", "  ⏎ send"].join("\n")), "改一下 README");
+  assert.equal(draftOf(["› ", "", "  100% context left"].join("\n")), "");
+  assert.equal(draftOf("kirin@back:~$ ls"), null);
+  assert.equal(draftOf(""), null);
+});
+
+test("typedIn: 有字、跟進來時不一樣才算", () => {
+  assert.equal(typedIn("", "hi"), true);
+  assert.equal(typedIn("Try \"fix lint\"", "fix it"), true);
+  assert.equal(typedIn("Try \"fix lint\"", "Try \"fix lint\""), false, "灰色提示字沒變");
+  assert.equal(typedIn("舊草稿", "舊草稿"), false, "進來時就有的草稿");
+  assert.equal(typedIn("hi", ""), false, "打了又刪光");
+  assert.equal(typedIn(null, "hi"), true);
+  assert.equal(typedIn("", null), false, "讀不到");
+});
+
+test("打了字沒送出就離開,也算最後輸入", () => {
+  const nav = new Nav();
+  nav.visit(A, 0); nav.visit(B, 1);
+  nav.typed(A);
+  assert.equal(go(nav, nav.toInput(undefined, 10), 11), A);
+  assert.equal(nav.toInput(undefined, 20), null, "已經在那裡");
 });

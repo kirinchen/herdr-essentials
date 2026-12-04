@@ -132,7 +132,7 @@ function render() {
   main.append(el("h2", {}, "這個 Space"), el("div", { className: "box" },
     el("label", { className: "field switch" }, el("span", {}, "Chan"),
       el("input", { type: "checkbox", checked: D.cfg.enabled, on: { change: (e) => { topEdit.enabled = e.target.checked; msg("有未儲存的變更"); } } }),
-      el("span", {}, "開啟(這個 Space 的 agent 做完會跳出來)")),
+      el("span", {}, "啟用 Chan(取消勾選並儲存 = Disable:這個 Space 不再跳出來)")),
     el("div", { className: "field" }, el("span", {}, "角色"),
       D.from === "repo"
         ? el("span", { style: "color:#777;font-size:12px", title: "repo 有角色就用 repo 的;要換請那個 repo 的 agent 改 .k-chan/" }, "用這個 repo 的 .k-chan/(repo 管)")

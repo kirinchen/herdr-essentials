@@ -17,7 +17,7 @@ Right-clicking the character opens the same window for its Space. A Space on ano
 ## What you see
 
 - One borderless, always-on-top window per Space, 260 × 340: bottom-right of the screen the first time (the next Space's goes to its left), then wherever you last dragged that Space's window. At most 3 open (`config.json` `window.max`); a new one closes the one that popped up longest ago.
-- Top line: a status dot, the terminal's name (click it: go to that terminal), 🔊 (mute), – (fold into a 64px round button with the character's face), ✕.
+- Top line: a status dot, the terminal's name (click it: Herdr shows that agent and comes to the front; the character stays), 🔊 (mute), – (hide: the window goes until the next pop-up or **Show Chan**; to stop it for good, **Disable Chan** or untick 啟用 in Chan config).
 - A speech bubble with the line, and "還有 N 個也做完了" when more than one finished.
 - The character pops in, waves, and talks: the agent's own sound file (`state … --voice`), else the state's voice file, else a text-to-speech command if you set one, else a babble made from the line (the webview has no text-to-speech).
 - Below, three buttons:
@@ -30,7 +30,7 @@ Right-clicking the character opens the same window for its Space. A Space on ano
 
 - Already-done terminals stay quiet when the watcher starts; only new finishes pop up.
 - **Notify states** (built in: `done` and `blocked`; the config window's 通知 box, `set-state NAME --notify on|off`): the window walks from its place to the top middle of that screen (`config.json` `notify.place`: `top` | `center`), stays `notify.seconds` (6), shows idle and walks back. Walking plays the state `move` (art facing right; walking left mirrors it); a character without one hops along. Drag it during the walk and it stays where you put it.
-- Click the character: it reacts (state `poke`: the cat jumps, 「喵!?」); the window stays. Click the terminal's name to have Herdr show that agent (`herdr-app do agent.focus`); the window goes.
+- Click the character: it reacts (state `poke`: the cat jumps, 「喵!?」); the window stays. Click the terminal's name to have Herdr show that agent (`herdr-app do agent.focus`, then Herdr's window to the front: on Windows the page gives up the foreground first, k-float `float.yieldFocus()`).
 - Look at the terminal some other way (its status goes done → idle) and the window goes by itself.
 - Drag the character to move the window (a release without moving is a click). While dragged it plays the state `drag` (art facing right, mirrored when going left); without one, it swings. Picked up, it says one of `drag`'s lines (with its voice file when they pair up): "put me down!".
 - **Petting:** rest the mouse on a character that has a state `pet` and it plays that and says one of its lines (the cat purrs); move away and it goes back.

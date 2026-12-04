@@ -433,9 +433,10 @@ async function onEvent(key, e) {
     if (m.act === "go" && m.address === PREVIEW) {
       dismiss(key);
     } else if (m.act === "go" && m.address) {
+      // Herdr shows that agent and comes to the front; the character stays (– hides it)
       const r = await run(APP, ["do", "agent.focus", "--terminal", m.address]);
       if (!r.ok) log("agent.focus failed:", r.stderr.trim());
-      dismiss(key);
+      await appToFront();
     } else if (m.act === "send" && m.address && m.text) {
       const r = await run(HC, ["send", m.address, String(m.text)]);
       if (!r.ok) log("hc send failed:", r.stderr.trim());
@@ -451,6 +452,22 @@ async function onEvent(key, e) {
       writeJSON(path.join(D, "config.json"), cfg);
     }
   }
+}
+
+// Herdr's window to the front (agent.focus only changes what it shows). Windows: the page gave up
+// the foreground first (float.yieldFocus), so this may take it. Elsewhere the desktop does it.
+const PS_FRONT = [
+  "Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public class W {",
+  "[DllImport(\"user32.dll\")] public static extern bool SetForegroundWindow(IntPtr h);",
+  "[DllImport(\"user32.dll\")] public static extern bool ShowWindow(IntPtr h, int c);",
+  "[DllImport(\"user32.dll\")] public static extern bool IsIconic(IntPtr h); }'",
+  "; $p = Get-Process herdr-app -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1",
+  "; if ($p) { $h = $p.MainWindowHandle; if ([W]::IsIconic($h)) { [W]::ShowWindow($h, 9) | Out-Null }; [W]::SetForegroundWindow($h) | Out-Null }",
+].join(" ");
+async function appToFront() {
+  if (!WIN) return;
+  const r = await run("powershell.exe", ["-NoProfile", "-Command", PS_FRONT]);
+  if (!r.ok) log("bringing Herdr to the front failed:", r.stderr.trim().slice(0, 200));
 }
 
 // 🔍: k-lens captures part of the screen. Meanwhile the character stays over its mask (k-float

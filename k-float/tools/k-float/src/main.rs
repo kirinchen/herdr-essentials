@@ -50,6 +50,7 @@ const PAGE_API: &str = r#"
     onData(fn) { this._fns.push(fn); if (this.data !== undefined) fn(this.data); },
     close() { ctl("close"); },
     minimize() { ctl("minimize"); },
+    yieldFocus() { ctl("yield"); },
     // Shrinks the window to a button of this size (default: the spec's collapsedWidth × collapsedHeight,
     // 44 × 44) / brings it back to the size it had. The page learns the outcome through onCollapsed.
     collapse(size) {
@@ -411,6 +412,17 @@ fn screens(all: impl Iterator<Item = tao::monitor::MonitorHandle>, primary: Opti
     }
     out
 }
+
+#[cfg(windows)]
+fn yield_foreground() {
+    #[link(name = "user32")]
+    extern "system" {
+        fn AllowSetForegroundWindow(pid: u32) -> i32;
+    }
+    unsafe { AllowSetForegroundWindow(u32::MAX) };            // ASFW_ANY
+}
+#[cfg(not(windows))]
+fn yield_foreground() {}
 
 /// screens.json: each screen in logical pixels (x, y, width, height), and in device pixels (px, py,
 /// pw, ph) with its scale; primary first.
@@ -789,6 +801,9 @@ fn run(dir: &Path) -> Result<(), String> {
                         let _ = f.window.drag_window();
                     }
                     "minimize" => f.window.set_minimized(true),
+                    // The person just clicked this window: let another program come to the front
+                    // (Windows only lets the foreground one do that; e.g. k-chan showing Herdr).
+                    "yield" => yield_foreground(),
                     "expand" => {
                         if f.spec.collapsed {
                             f.spec.collapsed = false;

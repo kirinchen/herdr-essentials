@@ -45,8 +45,8 @@
   body.collapsed { background: transparent !important; }
 </style>
 <div class="full">
-  <div class="chip"><span class="dot"></span><b id="who" title="跳到那個 terminal">k-chan</b><span id="st">· done</span><span class="sp"></span>
-    <button id="mute" title="靜音 / 出聲">🔊</button><button id="min" title="收起">–</button><button id="x" title="關掉">✕</button></div>
+  <div class="chip"><span class="dot"></span><b id="who" title="到 Herdr 看這個 agent">k-chan</b><span id="st">· done</span><span class="sp"></span>
+    <button id="mute" title="靜音 / 出聲">🔊</button><button id="x" title="隱藏(要叫回來:側欄 Space 右鍵 → Show Chan;不要它:Disable Chan)">–</button></div>
   <div class="bubble"><span id="line">…</span><small id="more"></small></div>
   <!-- no title: its tooltip is a window of its own, over the character (it ends petting, and shows in videos) -->
   <div class="char" id="char" data-float-drag-click></div>
@@ -364,11 +364,10 @@ $("char").addEventListener("click", () => { stopPet(); react("poke", 2.2); });  
 $("mini").addEventListener("click", () => float.expand());
 // right-click the character: this Space's k-chan settings
 $("char").addEventListener("contextmenu", (e) => { e.preventDefault(); float.send({ act: "config", address: cur.address }); });
-$("min").addEventListener("click", () => float.collapse({ width: 64, height: 64 }));
 $("x").addEventListener("click", () => float.send({ act: "close" }));
 let lastNote = 0, lensOn = false;
 $("lens").addEventListener("click", () => float.send({ act: "lens", address: cur.address }));
-$("who").addEventListener("click", () => float.send({ act: "go", address: cur.address }));
+$("who").addEventListener("click", () => { float.yieldFocus?.(); float.send({ act: "go", address: cur.address }); });
 $("feed").addEventListener("click", feed);
 $("petb").addEventListener("click", petHand);
 $("mute").addEventListener("click", () => { muted = !muted; $("mute").textContent = muted ? "🔇" : "🔊"; float.send({ act: "mute", on: muted }); });

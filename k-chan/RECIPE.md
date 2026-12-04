@@ -108,6 +108,10 @@ Keep characters, animations and voices out of this repo unless their license all
 
 Piper (offline) or any program that writes an audio file works the same way.
 
+## Full-body characters
+
+A character whose `idle` frames are over 1.15 times as high as wide (`frameHeight` / `frameWidth`, e.g. 256×336) gets a taller window, 260×460 instead of 260×340: the extra height all goes to the character. A window changing size keeps its bottom edge.
+
 ## The agent's short reply
 
 When a terminal pops up done, the bubble shows the agent's own short reply for that turn (its "slug") instead of the state's stock line, and the voice says it (text-to-speech when set; a character with `"sounds": true` in its `character.json`, like the cat, says any line with one of the state's sounds).

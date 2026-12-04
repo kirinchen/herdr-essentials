@@ -355,12 +355,14 @@ async function show(t, from, to, { reopen = true, line = null, voice = null, mov
     moving: moving ? (animData(def, "move") ? { anim: animData(def, "move"), mirror: moving === "left" }
       : { anim: animData(def, to), mirror: false, hop: true }) : null,
   };
-  const place = old ? null : readJSON(placeOf(key)) || L.stackPlace(L.cornerPlace(await screenSize()),
-    [...wins.values()].filter((o) => o.key !== key).map((o) => readJSON(specOf(o.name))));
+  const size = L.winSize(def);
+  data.charH = L.CHAR_H + size.height - L.WIN.height;          // a taller window: all of it for the character
+  const place = old ? null : readJSON(placeOf(key)) || L.stackPlace(L.cornerPlace(await screenSize(), size.width, size.height),
+    [...wins.values()].filter((o) => o.key !== key).map((o) => readJSON(specOf(o.name))), size.width, size.height);
   const html = fs.readFileSync(path.join(HERE, "page.html"), "utf8");
   const look = { ...(cfg.window || {}), ...(ALPHA ? {} : { opacity: Math.max(0.1, spLook.bgOpacity) }),
     behindOpacity: spLook.fadeBehind ? cfg.window?.behindOpacity ?? L.BEHIND_OPACITY : null };
-  const spec = L.nextSpec(old, { html, data, place, look, reopen, transparent: ALPHA });
+  const spec = L.nextSpec(old, { html, data, place, look, reopen, transparent: ALPHA, size });
   if (goto) Object.assign(spec, { x: goto.x, y: goto.y, glideMs: goto.ms });   // k-float slides there
   else delete spec.glideMs;
   writeJSON(SPEC, spec);
@@ -393,7 +395,8 @@ function startTrip(w, t, state, spec, fresh) {
   w.trip.timer = setTimeout(() => {
     const tr = w.trip;
     if (!tr || tr.phase !== "wait") return;
-    tr.spot = L.notifySpot(readJSON(path.join(FD, "screens.json")), home, config().notify?.place);
+    const size = L.winSize(lookOf(config(), t._space).def);
+    tr.spot = L.notifySpot(readJSON(path.join(FD, "screens.json")), home, config().notify?.place, size.width, size.height);
     const ms = L.travelMs(home, tr.spot);
     log("notify", t.address, state, home ? `${home.x},${home.y}` : "-", tr.spot ? `→ ${tr.spot.x},${tr.spot.y}` : "(no screens)", ms ? `${ms} ms` : "stays");
     if (!ms) { w.trip = null; return; }                      // no place known, or already there

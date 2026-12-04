@@ -17,7 +17,7 @@
             box-shadow: 0 2px 6px rgba(0,0,0,.12); line-height: 1.4; word-break: break-word; }
   .bubble:after { content: ""; position: absolute; bottom: -7px; left: 50%; margin-left: -7px; border: 7px solid transparent; border-bottom: 0; border-top-color: #fff; }
   .bubble small { display: block; color: #888; font-size: 11px; margin-top: 2px; }
-  .char { position: absolute; left: 0; right: 0; top: 96px; height: 196px; display: grid; place-items: end center; cursor: pointer; }
+  .char { position: absolute; left: 0; right: 0; top: 96px; height: var(--ch, 196px); display: grid; place-items: end center; cursor: pointer; }
   .acts { position: absolute; left: 8px; right: 8px; bottom: 8px; display: flex; gap: 6px; }
   .acts button { flex: 1; height: 30px; border-radius: 15px; border: 0; background: #7c6cf0; color: #fff; font: inherit; font-size: 13px; cursor: pointer; }
   .acts button:hover { background: #6857e6; }
@@ -35,8 +35,8 @@
   .walk { animation: walk .32s ease-in-out infinite; }      /* the placeholder walking: a quick hop */
   @keyframes walk { 50% { transform: translateY(-7px) rotate(3deg); } }
   .char .anim { display: block; background-repeat: no-repeat; image-rendering: auto; }
-  .char img.anim { max-width: 240px; max-height: 196px; object-fit: contain; }
-  .char svg.anim { width: 228px; height: auto; max-height: 196px; }
+  .char img.anim { max-width: 240px; max-height: var(--ch, 196px); object-fit: contain; }
+  .char svg.anim { width: 228px; height: auto; max-height: var(--ch, 196px); }
   /* an <img> would start the browser's own drag (a see-through copy of the picture) instead of moving the window */
   img { -webkit-user-drag: none; user-select: none; }
   .collapsed .full { display: none; }
@@ -180,7 +180,7 @@ function play(a, { once = false, exitAfter = null, waving = false, onEnd = null,
     const fw = a.frameWidth || img.naturalWidth / a.frames;  // no frame size: one row of equal frames
     const fh = a.frameHeight || img.naturalHeight;
     const cols = Math.max(1, Math.floor(img.naturalWidth / fw));
-    const k = Math.min(240 / fw, 196 / fh);                 // fit the character area, keep the shape
+    const k = Math.min(240 / fw, charH() / fh);             // fit the character area, keep the shape
     const el = document.createElement("div");
     el.className = "anim" + (hop ? " walk" : dangle ? " dangle" : "");   // no walk / drag art: hop / swing
     el.style.width = fw * k + "px"; el.style.height = fh * k + "px";
@@ -211,10 +211,12 @@ function enter(d, waving) {
 // ---- data from the watcher
 let cur = {}, lastSeq = null, lastState = null, muted = false;
 let lastSpeak = null;
+const charH = () => (Number.isFinite(cur.charH) && cur.charH > 100 ? cur.charH : 196);
 const showing = (d) => (d.moving ? "move:" + (d.moving.mirror ? "l" : "r") : "") + (d.state || "");
 float.onData((d) => {
   if (!d) return;
   cur = d; muted = !!d.muted;
+  document.documentElement.style.setProperty("--ch", charH() + "px");
   $("who").textContent = d.name || "k-chan";
   $("st").textContent = "· " + (d.state || "done");
   $("line").textContent = d.line || "";

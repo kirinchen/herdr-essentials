@@ -282,7 +282,7 @@ export function rgbaOf(color, alpha) {
  * background and the character with their own opacity. The whole window can still fade (opacity),
  * and, if asked (behindOpacity), more so when the window you work in is under it; solid under the mouse.
  */
-export function nextSpec(old, { html, data, place, look = {}, reopen = true, transparent = true }) {
+export function nextSpec(old, { html, data, place, look = {}, reopen = true, transparent = true, size = WIN }) {
   const spec = { ...(old || {}) };
   spec.title = "k-chan";
   spec.html = html;
@@ -302,9 +302,10 @@ export function nextSpec(old, { html, data, place, look = {}, reopen = true, tra
     else if (DEFAULT_OPACITY[k] == null) delete spec[k];
     else spec[k] = DEFAULT_OPACITY[k];
   }
-  if (!old || old.width !== WIN.width || old.height !== WIN.height) {   // a window from an older size grows too
-    spec.width = WIN.width;
-    spec.height = WIN.height;
+  if (!old || old.width !== size.width || old.height !== size.height) {   // another size (an older one, another character)
+    if (old && Number.isFinite(old.y) && Number.isFinite(old.height)) spec.y = old.y - (size.height - old.height);   // keeps its bottom edge
+    spec.width = size.width;
+    spec.height = size.height;
   }
   if (!old) {
     if (place && Number.isFinite(place.x) && Number.isFinite(place.y)) { spec.x = place.x; spec.y = place.y; }
@@ -315,6 +316,13 @@ export function nextSpec(old, { html, data, place, look = {}, reopen = true, tra
 /** Bottom-right corner of a screen of the given size, with a margin. */
 /** The character window's size: the bubble, the character and the row of buttons. */
 export const WIN = { width: 260, height: 340 };
+/** A tall character (frames over 1.15 times as high as wide: full body) gets a taller window. */
+export const TALL = { width: 260, height: 460 };
+export const CHAR_H = 196;                                   // the character area in a WIN-sized window
+export function winSize(def) {
+  const a = def?.states?.idle?.anim;
+  return a && a.frameWidth > 0 && a.frameHeight / a.frameWidth > 1.15 ? TALL : WIN;
+}
 
 export function cornerPlace(screen, w = WIN.width, h = WIN.height, margin = 24) {
   if (!screen || !(screen.width > w) || !(screen.height > h)) return null;

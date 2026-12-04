@@ -246,3 +246,13 @@ test("slugOf: an agent reply's first sentence, without markdown, short", () => {
   assert.equal(L.slugOf(""), "");
   assert.equal(L.slugOf(null), "");
 });
+
+test("winSize: a full-body character (tall frames) gets the taller window; it grows upward", () => {
+  assert.deepEqual(L.winSize({ states: { idle: { anim: { frameWidth: 256, frameHeight: 336 } } } }), L.TALL);
+  assert.deepEqual(L.winSize({ states: { idle: { anim: { frameWidth: 256, frameHeight: 256 } } } }), L.WIN);
+  assert.deepEqual(L.winSize(null), L.WIN);
+  const old = { x: 100, y: 500, width: L.WIN.width, height: L.WIN.height, data: {} };
+  const s = L.nextSpec(old, { html: "", data: {}, size: L.TALL });
+  assert.equal(s.height, L.TALL.height);
+  assert.equal(s.y, 500 - (L.TALL.height - L.WIN.height));
+});

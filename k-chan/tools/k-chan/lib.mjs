@@ -399,3 +399,17 @@ export function ttsArgs(command, text, out) {
   if (!t) return null;
   return command.map((a) => a.split("{text}").join(t).split("{out}").join(out));
 }
+
+// ---- levels (a character with "levels": true in its character.json, e.g. the cat): what the agent and
+// you do with it gives experience; enough of it and it levels up.
+export const XP = { talk: 10, commit: 20, merge: 40, eat: 5, pet: 3 };
+export const XP_WHY = { talk: "對話", commit: "commit", merge: "merge", eat: "餵食", pet: "摸摸" };
+/** Experience from this level to the next. */
+export function needFor(level) { return 40 + 20 * Math.max(1, level); }
+/** { level, xp } plus amount: the new { level, xp, up } (up: levels gained). */
+export function addXp(st, amount) {
+  let level = Number.isFinite(st?.level) && st.level >= 1 ? Math.floor(st.level) : 1;
+  let xp = (Number.isFinite(st?.xp) && st.xp >= 0 ? st.xp : 0) + Math.max(0, amount || 0), up = 0;
+  while (xp >= needFor(level)) { xp -= needFor(level); level++; up++; }
+  return { level, xp, up };
+}

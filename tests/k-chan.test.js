@@ -256,3 +256,11 @@ test("winSize: a full-body character (tall frames) gets the taller window; it gr
   assert.equal(s.height, L.TALL.height);
   assert.equal(s.y, 500 - (L.TALL.height - L.WIN.height));
 });
+
+test("levels: addXp carries over into the next levels; needFor grows", () => {
+  assert.equal(L.needFor(1), 60);
+  assert.deepEqual(L.addXp(null, 10), { level: 1, xp: 10, up: 0 });
+  assert.deepEqual(L.addXp({ level: 1, xp: 55 }, 10), { level: 2, xp: 5, up: 1 });
+  assert.deepEqual(L.addXp({ level: 1, xp: 0 }, 60 + 80 + 3), { level: 3, xp: 3, up: 2 });
+  assert.deepEqual(L.addXp({ level: -4, xp: "x" }, 0), { level: 1, xp: 0, up: 0 });
+});

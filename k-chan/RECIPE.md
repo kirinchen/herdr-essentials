@@ -108,6 +108,10 @@ Keep characters, animations and voices out of this repo unless their license all
 
 Piper (offline) or any program that writes an audio file works the same way.
 
+## Levels
+
+A character with `"levels": true` in its `character.json` (the cat) gains experience per Space: a reply done (talk) +10, a commit +20, a merge +40 (the Space's repo HEAD, checked every 20 s; another machine's over `hc exec`), 🐟 +5, petting +3 (at most once per 4 s / 8 s). From level n to n+1 takes 40 + 20n. The window shows a bar over the buttons, "+10 對話" rising, and at a new level LEVEL UP with sparkles and a little fanfare. Kept in `<App home>/data/k-chan/levels.json`.
+
 ## Full-body characters
 
 A character whose `idle` frames are over 1.15 times as high as wide (`frameHeight` / `frameWidth`, e.g. 256×336) gets a taller window, 260×460 instead of 260×340: the extra height all goes to the character. A window changing size keeps its bottom edge.

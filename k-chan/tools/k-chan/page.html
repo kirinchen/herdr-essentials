@@ -43,6 +43,23 @@
   .mini { display: none; position: absolute; inset: 0; border-radius: 50%; overflow: hidden; cursor: pointer; background: #fdf6ff; }
   .collapsed .mini { display: block; }
   body.collapsed { background: transparent !important; }
+  /* levels: a bar over the buttons, "+10 對話" rising, LEVEL UP */
+  .xp { display: none; position: absolute; left: 14px; right: 14px; bottom: 44px; height: 14px; align-items: center; gap: 6px;
+        font-size: 11px; font-weight: 700; color: #6a5ae0; }
+  body.lv .xp { display: flex; }
+  body.lv .char { height: calc(var(--ch, 196px) - 16px); }
+  .xp .bar { flex: 1; height: 8px; border-radius: 4px; background: rgba(106,90,224,.18); overflow: hidden; }
+  .xp .bar i { display: block; height: 100%; width: 0; border-radius: 4px; background: linear-gradient(90deg, #8f7cff, #ff7eb6); transition: width .6s ease; }
+  .xp .bar i.flash { animation: flash .6s ease 2; }
+  @keyframes flash { 50% { filter: brightness(1.6); } }
+  .plus { position: absolute; left: 50%; font-weight: 800; color: #6a5ae0; font-size: 15px; pointer-events: none; z-index: 6;
+          text-shadow: 0 1px 0 #fff, 0 0 4px #fff; white-space: nowrap; animation: rise 1.4s ease-out forwards; }
+  @keyframes rise { from { transform: translate(-50%, 0); opacity: 0; } 15% { opacity: 1; } to { transform: translate(-50%, -46px); opacity: 0; } }
+  .lvup { position: absolute; left: 0; right: 0; top: 40%; text-align: center; font-size: 26px; font-weight: 900; color: #ffb020; z-index: 7;
+          pointer-events: none; text-shadow: 0 2px 0 #c2570c, 0 0 10px #fff; animation: lvup 2.2s ease-out forwards; }
+  @keyframes lvup { 0% { transform: scale(.3); opacity: 0; } 15% { transform: scale(1.25); opacity: 1; } 30% { transform: scale(1); }
+                    80% { opacity: 1; } 100% { transform: translateY(-20px); opacity: 0; } }
+  .spark { position: absolute; font-size: 18px; pointer-events: none; z-index: 6; }
 </style>
 <div class="full">
   <div class="chip"><span class="dot"></span><b id="who" title="到 Herdr 看這個 agent">k-chan</b><span id="st">· done</span><span class="sp"></span>
@@ -50,6 +67,7 @@
   <div class="bubble"><span id="line">…</span><small id="more"></small></div>
   <!-- no title: its tooltip is a window of its own, over the character (it ends petting, and shows in videos) -->
   <div class="char" id="char" data-float-drag-click></div>
+  <div class="xp"><span id="lvn">Lv.1</span><span class="bar"><i id="xpbar"></i></span><span id="xpn">0/60</span></div>
   <div class="acts"><button id="lens" hidden>🔍 放大鏡</button><button id="feed">🐟 餵食</button><button id="petb">✋ 摸摸</button></div>
 </div>
 <div class="mini" id="mini" data-float-drag-click title="點開"></div>
@@ -210,7 +228,55 @@ function enter(d, waving) {
 
 // ---- data from the watcher
 let cur = {}, lastSeq = null, lastState = null, muted = false;
-let lastSpeak = null;
+let lastSpeak = null, lastGain = null;
+// ---- levels
+function showXp(x) {
+  const g = x.gain && x.gain.n !== lastGain ? x.gain : null;
+  if (x.gain) lastGain = x.gain.n;
+  const set = () => {
+    $("lvn").textContent = "Lv." + x.level;
+    $("xpn").textContent = x.xp + "/" + x.need;
+    $("xpbar").style.width = Math.min(100, (100 * x.xp) / Math.max(1, x.need)) + "%";
+  };
+  if (!g) return set();
+  const r = $("char").getBoundingClientRect();
+  const p = document.createElement("div"); p.className = "plus"; p.textContent = "+" + g.amount + " " + g.why;
+  p.style.top = Math.max(60, r.top + 10) + "px"; document.querySelector(".full").append(p);
+  setTimeout(() => p.remove(), 1500);
+  if (!g.up) return set();
+  $("xpbar").style.width = "100%";                          // fills up first, then the new level
+  setTimeout(() => { $("xpbar").style.transition = "none"; $("xpbar").style.width = "0"; void $("xpbar").offsetWidth; $("xpbar").style.transition = ""; set(); levelUp(x.level); }, 650);
+}
+function levelUp(level) {
+  const full = document.querySelector(".full");
+  const t = document.createElement("div"); t.className = "lvup"; t.textContent = "LEVEL UP!  Lv." + level; full.append(t);
+  setTimeout(() => t.remove(), 2300);
+  $("xpbar").classList.remove("flash"); void $("xpbar").offsetWidth; $("xpbar").classList.add("flash");
+  const r = $("char").getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+  for (let i = 0; i < 12; i++) {
+    const s = document.createElement("div"); s.className = "spark"; s.textContent = i % 3 ? "✨" : "⭐"; full.append(s);
+    const a = (i / 12) * Math.PI * 2, d = 70 + Math.random() * 40;
+    s.animate([{ transform: `translate(${cx - 9}px, ${cy - 9}px) scale(.4)`, opacity: 1 },
+      { transform: `translate(${cx - 9 + Math.cos(a) * d}px, ${cy - 9 + Math.sin(a) * d}px) scale(1.1)`, opacity: 0 }],
+      { duration: 1100, easing: "cubic-bezier(.2,.7,.3,1)" }).onfinish = () => s.remove();
+  }
+  const c = $("char"); c.classList.remove("pop"); void c.offsetWidth; c.classList.add("pop");
+  react("pet", 2.4); $("line").textContent = "升級了!Lv." + level + " ✨";
+  fanfare();
+}
+function fanfare() {                                        // a little rising arpeggio, made here
+  if (muted) return;
+  try {
+    const ac = new AudioContext(), v = Number.isFinite(cur.volume) ? cur.volume : 0.8;
+    [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((f, i) => {
+      const o = ac.createOscillator(), g = ac.createGain(), t0 = ac.currentTime + i * 0.09;
+      o.type = "triangle"; o.frequency.value = f;
+      g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(0.25 * v, t0 + 0.02); g.gain.exponentialRampToValueAtTime(0.001, t0 + (i === 4 ? 0.7 : 0.25));
+      o.connect(g).connect(ac.destination); o.start(t0); o.stop(t0 + 0.8);
+    });
+    setTimeout(() => ac.close(), 1500);
+  } catch {}
+}
 const charH = () => (Number.isFinite(cur.charH) && cur.charH > 100 ? cur.charH : 196);
 const showing = (d) => (d.moving ? "move:" + (d.moving.mirror ? "l" : "r") : "") + (d.state || "");
 float.onData((d) => {
@@ -227,6 +293,8 @@ float.onData((d) => {
     lastNote = d.note.n;
     if (lastNote > 0) $("line").textContent = d.note.text;
   }
+  if (d.xp) showXp(d.xp);
+  document.body.classList.toggle("lv", !!d.xp);
   if (d.speakNow && d.speakNow.n !== lastSpeak) {           // the agent's short reply, said once its recording is ready
     lastSpeak = d.speakNow.n;
     speak({ voice: d.speakNow.voice, line: "", volume: d.volume, muted: d.muted });
@@ -334,7 +402,7 @@ function feed() {
     { transform: `translate(${mx + 50}px, ${r.top - 20}px) rotate(220deg)`, offset: 0.55 },
     { transform: `translate(${mx}px, ${my}px) rotate(380deg) scale(.6)` },
   ], { duration: 850, easing: "ease-in-out" });
-  go.onfinish = () => { f.remove(); react("eat", 3.4); };
+  go.onfinish = () => { f.remove(); react("eat", 3.4); float.send({ act: "xp", kind: "eat" }); };
 }
 // ✋: a hand strokes its head for a few seconds.
 function petHand() {
@@ -344,6 +412,7 @@ function petHand() {
   h.animate([0, 1, 0, 1, 0, 1, 0].map((k) => ({ transform: `translate(${x - 28 + k * 56}px, ${y + k * 4}px) rotate(${k ? 12 : -12}deg)` })),
     { duration: 3200, easing: "ease-in-out" }).onfinish = () => h.remove();
   react("pet", 3.4);
+  float.send({ act: "xp", kind: "pet" });
 }
 // Petting: the mouse rests on the character (a character with a "pet" state): it plays that and purrs.
 let petting = false, petTimer = null;
@@ -361,6 +430,7 @@ $("char").addEventListener("mouseenter", () => {
     if (!cur.acts?.pet || dragFace || cur.moving || petting || reactTimer || lensOn) return;
     petting = true;
     react("pet");
+    float.send({ act: "xp", kind: "pet" });
   }, 450);
 });
 $("char").addEventListener("mouseleave", () => { if (petting) { stopPet(); } else clearTimeout(petTimer); });

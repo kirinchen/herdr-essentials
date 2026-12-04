@@ -355,6 +355,7 @@ async function show(t, from, to, { reopen = true, line = null, voice = null, mov
     moving: moving ? (animData(def, "move") ? { anim: animData(def, "move"), mirror: moving === "left" }
       : { anim: animData(def, to), mirror: false, hop: true }) : null,
   };
+  data.xp = def?.levels ? xpView(key) : null;
   const size = L.winSize(def);
   data.charH = L.CHAR_H + size.height - L.WIN.height;          // a taller window: all of it for the character
   const place = old ? null : readJSON(placeOf(key)) || L.stackPlace(L.cornerPlace(await screenSize(), size.width, size.height),
@@ -481,6 +482,8 @@ async function onEvent(key, e) {
       dismiss(key);
     } else if (m.act === "config") {
       await openConfig(terms.get(m.address)?._space || null);
+    } else if (m.act === "xp" && (m.kind === "eat" || m.kind === "pet")) {
+      gainXp(key, m.kind);
     } else if (m.act === "mute") {
       const cfg = config();
       cfg.voice = { ...(cfg.voice || {}), when: m.on ? "mute" : "all" };
@@ -503,6 +506,42 @@ async function appToFront() {
   if (!WIN) return;
   const r = await run("powershell.exe", ["-NoProfile", "-Command", PS_FRONT]);
   if (!r.ok) log("bringing Herdr to the front failed:", r.stderr.trim().slice(0, 200));
+}
+
+// Levels: experience per Space (its window's key), kept in levels.json. A gain shows in the open
+// window (data.xp.gain: "+10 對話", and the level-up when it is one).
+const LEVELS = path.join(D, "levels.json");
+const xpView = (key) => { const s = readJSON(LEVELS, {})?.[String(key)] || {}, v = L.addXp(s, 0); return { level: v.level, xp: v.xp, need: L.needFor(v.level) }; };
+const xpLast = new Map();                                    // key:kind → when it last gave (pets and fish don't farm)
+function gainXp(key, kind) {
+  const { def } = lookOf(config(), key);
+  if (!def?.levels || !L.XP[kind]) return;
+  const cool = { pet: 8000, eat: 4000 }[kind] || 0, k = String(key) + ":" + kind, now = Date.now();
+  if (cool && now - (xpLast.get(k) || 0) < cool) return;
+  xpLast.set(k, now);
+  const all = readJSON(LEVELS, {}) || {}, v = L.addXp(all[String(key)], L.XP[kind]);
+  all[String(key)] = { level: v.level, xp: v.xp };
+  writeJSON(LEVELS, all);
+  log("xp", key, kind, "+" + L.XP[kind], `Lv.${v.level} ${v.xp}/${L.needFor(v.level)}`, v.up ? "LEVEL UP" : "");
+  patchSpec(key, (s) => { s.data.xp = { level: v.level, xp: v.xp, need: L.needFor(v.level),
+    gain: { n: ++notes, amount: L.XP[kind], why: L.XP_WHY[kind], up: v.up } }; });
+}
+// commit / merge: each Space's repo HEAD (another machine's over hc exec), checked every 20 s.
+const heads = new Map();
+async function checkHeads() {
+  const cfg = config();
+  for (const [id, sp] of Object.entries(cfg.spaces || {})) {
+    if (!sp?.enabled || !sp.path || !lookOf(cfg, id).def?.levels) continue;
+    const machine = remoteOf.get(id);
+    const args = ["-C", sp.path, "log", "-1", "--format=%H %P"];
+    const r = machine ? await run(HC, ["exec", "--on", machine, "--", "git", ...args]) : await run("git", args);
+    const line = r.ok ? r.stdout.trim().split("\n").pop() : "";
+    if (!/^[0-9a-f]{7,}/.test(line)) continue;
+    const [head, ...parents] = line.split(/\s+/);
+    const was = heads.get(id);
+    heads.set(id, head);
+    if (was && was !== head) gainXp(id, parents.length > 1 ? "merge" : "commit");
+  }
 }
 
 // 🔍: k-lens captures part of the screen. Meanwhile the character stays over its mask (k-float
@@ -582,6 +621,7 @@ async function evaluateNow() {
       if (slug && !voice) sayLater(a, terms.get(a)?._space ?? null, slug);
     }
     else if (shownIn(a)) await show(terms.get(a), from, to, { reopen: false, line });
+    if (to === "done") gainXp(terms.get(a)?._space ?? null, "talk");   // a reply done: a talk
   }
 }
 
@@ -869,6 +909,8 @@ async function main() {
   await refresh();                                           // seeds: what is already done stays quiet
   follow();
   setInterval(refresh, POLL);
+  let heading = false;
+  setInterval(async () => { if (heading) return; heading = true; try { await checkHeads(); } catch {} heading = false; }, 20000);
   let ticking = false;
   setInterval(async () => {
     if (ticking) return;

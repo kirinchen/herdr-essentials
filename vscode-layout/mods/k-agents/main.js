@@ -454,6 +454,8 @@ export default class Agents extends View {
         .when(a.focused, (el) => el.bg(t.selected))
         .cursor_pointer()
         .hover((s) => s.bg(t.hover))
+        // The address to hand to `hc send` (the same as Copy address); the model icon keeps its own tooltip.
+        .tooltip(copied(a.address))
         .on_hover((on, cx) => {
           if (on) this.hovered = a.address;
           else if (this.hovered === a.address) this.hovered = null;

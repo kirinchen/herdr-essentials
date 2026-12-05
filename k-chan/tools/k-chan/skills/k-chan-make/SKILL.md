@@ -13,7 +13,7 @@ W="node ${CLAUDE_PLUGIN_ROOT}/watch.mjs"
 $W get                                            # 先確定這個資料夾的 Space 開了 Chan(exit 2 = 請使用者 Space 右鍵 → Enable Chan)
 $W add-character /tmp/k-chan-shiba --id shiba --use   # 檢查 + 安裝 + 套到這個 Space(有問題會逐條列出、exit 1)
 $W show --here                                    # 讓角色跳出來
-$W characters                                     # 已裝的角色;換回去:$W set --character cat
+$W characters                                     # 已裝的角色(第一行是角色資料夾);換回去:$W set --character cat
 ```
 
 ## 先問一句(只問一次)
@@ -56,7 +56,7 @@ $W characters                                     # 已裝的角色;換回去:$W
 
 寫一支 `make.mjs`(或 Python)產生四個 SVG + `character.json`:共用同一個身體畫法,每個狀態換表情、姿勢和 CSS `@keyframes`。
 
-- 參考現成的貓:`${CLAUDE_PLUGIN_ROOT}/../../data/k-chan/characters/cat/`(`anim/*.svg`、`character.json`)—— 先讀一兩個 SVG 看結構。
+- 參考現成的貓:`characters` 第一行印出的資料夾裡的 `cat/`(`anim/*.svg`、`character.json`)—— 先讀一兩個 SVG 看結構。
 - SVG:`viewBox="0 0 240 216"` 左右,角色站在下緣;動畫只用內嵌 `<style>` 的 CSS(`transform`、`opacity`)。
 - 會被拿掉的東西(安全過濾):`<script>`、`<foreignObject>`、`<image>`、`<use>`、`<a>`、任何 `on*` 屬性與 `href`、CSS 的 `url()` 和 `@import`。漸層用 `fill="url(#g)"` 屬性可以。
 - 跟著滑鼠(選用):頁面在角色上設 `--gx` / `--gy`(-1…1),例如

@@ -1047,6 +1047,7 @@ if (cmd === "run") {
   ask({ ui: "changed", space: id });
   console.log(`k-chan: ${cfg.spaces[id].name || id} updated${watching() ? "" : " (watcher is not running: it shows next time it starts)"}`);
 } else if (cmd === "characters") {
+  console.log(`folder: ${path.join(D, "characters")}`);
   for (const id of characterIds()) console.log(`${id} — ${readJSON(path.join(D, "characters", id, "character.json"))?.name || ""}`);
 } else if (cmd === "add-character") {
   // A character pack an agent made (k-chan-make skill): checked, copied to characters/<id>/, and with

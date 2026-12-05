@@ -22,7 +22,7 @@ async function chan(config = false) {
   const id = focused()?.space;
   if (!id) { notify({ title: "Chan", body: "Click a terminal in a Space first.", level: "warning" }); return; }
   const sp = spaces().find((s) => s.id === id);
-  const args = ["--space", id, ...(sp?.name ? ["--name", sp.name] : []), ...(sp?.path ? ["--path", sp.path] : [])];
+  const args = ["--space", id, ...(sp?.name ? ["--name", sp.name] : []), ...((sp?.folder ?? sp?.path) ? ["--path", sp.folder ?? sp.path] : [])];
   if (config) { await call("config", args); return; }
   let on = false;
   try { on = !!JSON.parse((await readTextFile(`${home()}/data/k-chan/config.json`)) || "{}").spaces?.[id]?.enabled; } catch {}

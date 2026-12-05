@@ -48,7 +48,9 @@
         font-size: 11px; font-weight: 700; color: #6a5ae0; }
   body.lv .xp { display: flex; }
   /* See-through window on a dark desktop: a light halo keeps the name line and the level readable. */
-  .chip, .xp { text-shadow: 0 0 2px #fff, 0 0 5px #fff, 0 0 8px rgba(255,255,255,.8); }
+  .chip { background: rgba(255,255,255,.78); border-radius: 11px; padding: 2px 4px 2px 8px; margin: -2px -4px 0 -8px; }
+  .chip span, .chip i { color: #555; }
+  .xp { text-shadow: 0 0 2px #fff, 0 0 5px #fff, 0 0 8px rgba(255,255,255,.8); }
   .xp .bar { box-shadow: 0 0 0 1px rgba(255,255,255,.7), 0 0 6px rgba(255,255,255,.6); }
   body.lv .char { height: calc(var(--ch, 196px) - 16px); }
   .xp .bar { flex: 1; height: 8px; border-radius: 4px; background: rgba(106,90,224,.18); overflow: hidden; }

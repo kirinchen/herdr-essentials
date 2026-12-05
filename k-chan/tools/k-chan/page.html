@@ -47,6 +47,9 @@
   .xp { display: none; position: absolute; left: 14px; right: 14px; bottom: 44px; height: 14px; align-items: center; gap: 6px;
         font-size: 11px; font-weight: 700; color: #6a5ae0; }
   body.lv .xp { display: flex; }
+  /* See-through window on a dark desktop: a light halo keeps the name line and the level readable. */
+  .chip, .xp { text-shadow: 0 0 2px #fff, 0 0 5px #fff, 0 0 8px rgba(255,255,255,.8); }
+  .xp .bar { box-shadow: 0 0 0 1px rgba(255,255,255,.7), 0 0 6px rgba(255,255,255,.6); }
   body.lv .char { height: calc(var(--ch, 196px) - 16px); }
   .xp .bar { flex: 1; height: 8px; border-radius: 4px; background: rgba(106,90,224,.18); overflow: hidden; }
   .xp .bar i { display: block; height: 100%; width: 0; border-radius: 4px; background: linear-gradient(90deg, #8f7cff, #ff7eb6); transition: width .6s ease; }

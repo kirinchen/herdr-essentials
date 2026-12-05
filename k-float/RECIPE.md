@@ -24,13 +24,13 @@ This file is the brief: enough to build Float from an empty folder. The files ne
 ## Built from
 
 - **Two mods**, `mods/k-float/` (`float.js`, the SDK; `main.js`, the demo) and `mods/k-note/` (`main.js` and its own copy of `float.js`); each `mod.json` has `"place": "none"` and a small `window` overlay (`key` set so it reopens where it was).
-- **The helper**, `tools/k-float/` (Cargo project). Build it on each machine with `cargo build --release`; the SDK looks for `<App home>/tools/k-float/target/release/k-float` (`.exe` on Windows). Linux needs `libwebkit2gtk-4.1-dev` and `libgtk-3-dev` to build.
+- **The helper**, `tools/k-float/` (Cargo project). The SDK looks for `<App home>/tools/k-float/target/release/k-float` (`.exe` on Windows). **No Rust needed:** each version is prebuilt on GitHub Releases (tag `k-float-v<version in Cargo.toml>`: `k-float-linux-x86_64`, `k-float-windows-x86_64.exe`, `k-float-macos-universal`). `bash tools/k-float/fetch.sh <App home>/tools/k-float` downloads the one for this machine and checks its SHA-256 against `tools/k-float/prebuilt.txt` in the repo (doing it by hand: download, compare with `prebuilt.txt`, put it at that path, `chmod +x`). Other platforms, or a version not released yet: build it with `cargo build --release` (Linux needs `libwebkit2gtk-4.1-dev` and `libgtk-3-dev`). The prebuilt Linux one needs the runtime libraries `libwebkit2gtk-4.1-0` and `libgtk-3-0` (Ubuntu 22.04 or newer); Windows uses WebView2, which Windows 10/11 has.
 - **herdr:** `exec` (the helper's `start` / `stop`), `appHome()`, `watchFolder` (events), `window().platform`, `fs/promises` (spec files), `theme()`, `props()`, `closeOverlay`.
 - **Programs it runs:** the helper only. It writes under `<App home>/data/k-float/` and, for Note, `data/k-note/note.md`.
 
 ## Watch out
 
-- No Rust toolchain, no windows: the mods say the helper is missing.
+- No helper, no windows: the mods say the helper is missing (fetch the prebuilt one, or build it).
 - Windows can't replace a running `.exe`: stop the helper before rebuilding it.
 - On Linux under X11 without a compositor, borderless transparency and click-through depend on the window manager; Xvfb draws the windows but some screen grabbers don't see them (`ffmpeg -f x11grab` does).
 - Keep every copy of `float.js` identical to `mods/k-float/float.js`.

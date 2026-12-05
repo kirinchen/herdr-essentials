@@ -40,7 +40,7 @@ Right-clicking the character opens the same window for its Space. A Space on ano
 
 - **The watcher**, `tools/k-chan/watch.mjs` (Node 18+, no packages): follows `hc events`, re-reads `hc ls --json` on every change (and every 15 s), and writes one k-float window spec per Space, `<App home>/data/k-float/windows/k-chan-w-<space>.json`. Reads those windows' events for clicks and typing. Logic it can test without the outside world is in `lib.mjs` (`tests/k-chan.test.js`).
 - **The page**, `tools/k-chan/page.html`: the placeholder character (SVG), the wave, the babble voice (WebAudio).
-- **k-float**: the helper must be built (`./install.sh` does it).
+- **k-float**: its helper program, prebuilt on GitHub Releases, so no Rust is needed: `bash k-float/tools/k-float/fetch.sh <App home>/tools/k-float` (checks the SHA-256; `./install.sh` does it too). Only a platform without a prebuilt one needs `cargo` (see `k-float/RECIPE.md`).
 
 ```sh
 node <App home>/tools/k-chan/watch.mjs start     # background; stop / run (foreground) / show NAME [--space ID] (try it once)

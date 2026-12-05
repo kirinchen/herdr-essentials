@@ -1,0 +1,5 @@
+# 預先編好的 k-float(GitHub Releases,tag k-float-v<版本>)的 SHA-256。fetch.sh 用它驗下載的檔。發新版時把 Release 的 SHA256SUMS 貼成新的一段(舊的留著)。
+# k-float 0.4.3
+4605cc8c434c748c42f455ee0a18fc9236330ff3597d225454347acb84185d47  k-float-linux-x86_64
+66e91da66dc06caaca9fe57804b4d89758430e8f4cd1d5074674dee43b7d0c53  k-float-macos-universal
+c2599bce5b6e45752904fc27dcc6178d8964d3b14c059895b667b99a562cc1e1  k-float-windows-x86_64.exe

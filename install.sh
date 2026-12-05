@@ -2,13 +2,15 @@
 # 安裝 herdr-essentials 的 mod 到 Herdr App home,並做一份 k-main layout(= 你的 main,換成 k-tabs / k-spaces / k-pane …)。
 # 用法:./install.sh            預設 symlink:App home 的 mods/k-* 指到這個 repo,改 repo 即生效,直接 git commit
 #      ./install.sh --copy     複製一份(Windows 沒開 symlink 權限時用);之後改動要重跑才會更新
+#      ./install.sh --build-k-float   k-float 的輔助程式用這台的 cargo 從原始碼編(預設先下載預編檔,沒有才編)
 #      (預設 home ~/.config/herdr-app;HERDR_APP_HOME 可改)
 # 之後:herdr-app do layout.switch --name k-main     回原樣:layout.switch --name main
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 H=${HERDR_APP_HOME:-$HOME/.config/herdr-app}
 [ -d "$H/layouts" ] || { echo "找不到 $H/layouts:先開過一次 Herdr App" >&2; exit 1; }
-MODE=link; [ "${1:-}" = "--copy" ] && MODE=copy
+MODE=link; KFLOAT=prebuilt
+for a in "$@"; do case "$a" in --copy) MODE=copy;; --build-k-float) KFLOAT=source;; *) echo "不認得的參數:$a" >&2; exit 1;; esac; done
 # Windows(Git Bash)沒有 symlink 權限時,ln -s 會默默改成複製,之後 git pull 不會生效。
 # 改成要嘛建真的 symlink、要嘛失敗,再先試一次:不行就自動改用複製模式。
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) export MSYS="${MSYS:+$MSYS }winsymlinks:nativestrict" CYGWIN="${CYGWIN:+$CYGWIN }winsymlinks:nativestrict";; esac
@@ -45,15 +47,26 @@ dst=$H/tools/k-lens
 if [ -L "$dst" ] || [ -d "$dst" ]; then rm -rf "$dst"; fi
 if [ "$MODE" = link ]; then ln -s "$HERE/k-lens/tools/k-lens" "$dst"; echo "tool: k-lens -> $HERE/k-lens/tools/k-lens"
 else mkdir -p "$dst"; cp -r "$HERE/k-lens/tools/k-lens/." "$dst/"; echo "tool: k-lens (copy)"; fi
-# k-float 的輔助程式(tools/k-float,Rust):這台自己建一支,float.js 從 App home 的 tools/k-float/target/release 找它。
-# link 模式整個資料夾 link 過去;複製模式只放執行檔(target/ 很大)。沒有 cargo 就跳過,k-float / k-note 會說找不到輔助程式。
+# k-float 的輔助程式(tools/k-float,Rust):float.js 從 App home 的 tools/k-float/target/release 找它。
+# 預設先下載 GitHub Releases 的預編檔(fetch.sh,用 prebuilt.txt 驗 SHA-256),不需要 Rust;這個平台沒有、或還沒發這版,才用 cargo 編。
+# 用 cargo 編時:link 模式整個資料夾 link 過去;複製模式只放執行檔(target/ 很大)。沒有 cargo 就跳過,k-float / k-note 會說找不到輔助程式。
 EXE=k-float; case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) EXE=k-float.exe;; esac
 dst=$H/tools/k-float
 # 正在跑的那支先收掉(Windows 換不掉執行中的檔)。paused:建置期間 mod 呼叫的 start 不會再把它叫起來;建完拿掉、再叫起來。
 FD=$H/data/k-float
 if [ -x "$dst/target/release/$EXE" ]; then mkdir -p "$FD" && touch "$FD/paused"; "$dst/target/release/$EXE" stop "$FD" 2>/dev/null && sleep 1; fi
 trap 'rm -f "$FD/paused"' EXIT
-if command -v cargo >/dev/null; then
+got=
+if [ "$KFLOAT" = prebuilt ]; then
+  stage=$(mktemp -d)
+  if bash "$HERE/k-float/tools/k-float/fetch.sh" "$stage"; then
+    if [ -L "$dst" ] || [ -d "$dst" ]; then rm -rf "$dst"; fi
+    mkdir -p "$dst/target/release"; mv -f "$stage/target/release/$EXE" "$dst/target/release/"; echo "tool: k-float(預編檔)"; got=1
+  else echo "tool: 沒拿到 k-float 預編檔,改用 cargo 編" >&2; fi
+  rm -rf "$stage"
+fi
+if [ -n "$got" ]; then :
+elif command -v cargo >/dev/null; then
   if (cd "$HERE/k-float/tools/k-float" && cargo build --release --quiet); then
     if [ -L "$dst" ] || [ -d "$dst" ]; then rm -rf "$dst"; fi
     if [ "$MODE" = link ]; then ln -s "$HERE/k-float/tools/k-float" "$dst"; echo "tool: k-float -> $HERE/k-float/tools/k-float"

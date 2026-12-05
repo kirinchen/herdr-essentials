@@ -264,3 +264,18 @@ test("levels: addXp carries over into the next levels; needFor grows", () => {
   assert.deepEqual(L.addXp({ level: 1, xp: 0 }, 60 + 80 + 3), { level: 3, xp: 3, up: 2 });
   assert.deepEqual(L.addXp({ level: -4, xp: "x" }, 0), { level: 1, xp: 0, up: 0 });
 });
+
+test("checkPack: a good pack lists its files; missing, outside, too big and wrong type are errors", () => {
+  const sizes = { "anim/idle.webp": 100, "anim/working.svg": 50, "voice/hi.wav": 10, "big.png": 5 << 20 };
+  const sizeOf = (rel) => sizes[rel] ?? -1;
+  const ok = L.checkPack({ states: { idle: { anim: "anim/idle.webp", voice: ["voice/hi.wav"], lines: ["hi"] },
+    working: { anim: { file: "anim/working.svg" } } } }, sizeOf);
+  assert.deepEqual(ok.errors, []);
+  assert.deepEqual(ok.files.sort(), ["anim/idle.webp", "anim/working.svg", "voice/hi.wav"]);
+  assert.ok(ok.warnings.some((w) => w.startsWith("blocked")) && ok.warnings.some((w) => w.startsWith("done")));
+  const bad = L.checkPack({ states: { idle: { anim: "../x.webp" }, done: { anim: "nope.webp" }, blocked: { anim: "big.png" },
+    working: { anim: "anim/idle.txt" }, "bad name": {}, poke: { voice: "anim/idle.webp" }, pet: { lines: "hi" } } }, sizeOf);
+  assert.equal(bad.errors.length, 7);
+  assert.deepEqual(bad.files, []);
+  assert.deepEqual(L.checkPack({ name: "x" }, sizeOf).errors, ['character.json needs a "states" object']);
+});

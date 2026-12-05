@@ -1,7 +1,7 @@
 {
   "name": "k-chan",
-  "version": "0.3.0",
-  "description": "讓桌面角色 k-chan(herdr-essentials)顯示你現在在做什麼:在 herdr-core terminal 裡,把自己切到角色包定義的狀態(跑測試、出錯…),角色換動畫 / 台詞,需要時跳出來找使用者;回完話時，角色泡泡顯示這次回覆的第一句(Stop hook,可用 say 自己指定);也能幫使用者改這個 Space 的 k-chan 設定(背景、透明度、狀態、台詞、動作、聲音)。",
+  "version": "0.4.0",
+  "description": "讓桌面角色 k-chan(herdr-essentials)顯示你現在在做什麼:在 herdr-core terminal 裡,把自己切到角色包定義的狀態(跑測試、出錯…),角色換動畫 / 台詞,需要時跳出來找使用者;回完話時，角色泡泡顯示這次回覆的第一句(Stop hook,可用 say 自己指定);也能幫使用者改這個 Space 的 k-chan 設定(背景、透明度、狀態、台詞、動作、聲音);還能幫使用者做一隻新角色(2D 程式畫 / AI 影片 / Unity 三條路),檢查、安裝、套到 Space。",
   "author": { "name": "Kirin" },
   "homepage": "https://github.com/kirinchen/herdr-essentials",
   "license": "Apache-2.0"

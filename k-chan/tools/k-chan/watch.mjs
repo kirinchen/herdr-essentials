@@ -15,7 +15,9 @@
 //   watch.mjs config [--space ID [--name NAME] [--path FOLDER]]         open the config window
 //   watch.mjs spaces           the Spaces k-chan knows (JSON)
 //   watch.mjs get [--space ID]                  this folder's Space: look and states (JSON)
-//   watch.mjs set [--space ID] [--background #hex] [--bg-opacity 0-100] [--char-opacity 10-100] [--fade-behind on|off]
+//   watch.mjs characters       the characters installed (characters/<id>/)
+//   watch.mjs add-character FOLDER [--id ID] [--use [--space ID]]   check a pack an agent made, install it, put it on
+//   watch.mjs set [--space ID] [--character ID|none] [--background #hex] [--bg-opacity 0-100] [--char-opacity 10-100] [--fade-behind on|off]
 //   watch.mjs set-state NAME [--space ID] [--describe T] [--popup on|off] [--notify on|off] [--lines "a\nb"]
 //                       [--anim FILE [--frames N] [--fps N]] [--voice FILE] [--unset anim|voice] [--remove]
 //                              change them (what the config window does; the k-chan skill tells agents how)
@@ -938,8 +940,8 @@ function opts(args) {
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
     if (a === "--clear") o.clear = true;
-    else if (["--remove", "--here"].includes(a)) o[a.slice(2)] = true;
-    else if (["--line", "--terminal", "--space", "--name", "--path", "--background", "--bg-opacity", "--char-opacity",
+    else if (["--remove", "--here", "--use"].includes(a)) o[a.slice(2)] = true;
+    else if (["--line", "--terminal", "--space", "--name", "--path", "--background", "--bg-opacity", "--char-opacity", "--character", "--id",
       "--fade-behind", "--describe", "--popup", "--notify", "--lines", "--anim", "--frames", "--fps", "--voice", "--unset"].includes(a)) o[a.slice(2)] = args[++i];
     else o._.push(a);
   }
@@ -1011,7 +1013,10 @@ if (cmd === "run") {
   const steps = [];
   if (cmd === "set") {
     if (o.background !== undefined && !L.colorOf(o.background)) fail("--background takes #rgb or #rrggbb");
-    steps.push({ act: "save", background: o.background, bgOpacity: pct(o["bg-opacity"], "--bg-opacity", 0),
+    if (o.character !== undefined && o.character !== "none" && !characterIds().includes(o.character)) {
+      fail(`no character "${o.character}". Installed: ${characterIds().join(", ") || "(none)"}; add one with add-character`);
+    }
+    steps.push({ act: "save", character: o.character === "none" ? "" : o.character, background: o.background, bgOpacity: pct(o["bg-opacity"], "--bg-opacity", 0),
       charOpacity: pct(o["char-opacity"], "--char-opacity", 0.1), fadeBehind: onOff(o["fade-behind"], "--fade-behind"), states: {} });
   } else {
     const name = o._[0];
@@ -1041,6 +1046,39 @@ if (cmd === "run") {
   for (const m of steps) { const err = applyConfig({ ...m, space: id }); if (err) fail(err); }
   ask({ ui: "changed", space: id });
   console.log(`k-chan: ${cfg.spaces[id].name || id} updated${watching() ? "" : " (watcher is not running: it shows next time it starts)"}`);
+} else if (cmd === "characters") {
+  for (const id of characterIds()) console.log(`${id} — ${readJSON(path.join(D, "characters", id, "character.json"))?.name || ""}`);
+} else if (cmd === "add-character") {
+  // A character pack an agent made (k-chan-make skill): checked, copied to characters/<id>/, and with
+  // --use put on the Space this folder is in (or --space).
+  const o = opts(rest);
+  const fail = (t, code = 1) => { console.error("k-chan: " + t); process.exit(code); };
+  const src = o._[0] && path.resolve(o._[0]);
+  if (!src) fail("usage: watch.mjs add-character FOLDER [--id ID] [--use [--space ID]]", 2);
+  const def = readJSON(path.join(src, "character.json"));
+  if (!def) fail(`no readable character.json in ${src}`);
+  const id = L.charId(o.id || path.basename(src));
+  if (!id) fail("--id: letters, digits, . - and _ only");
+  const sizeOf = (rel) => { try { const st = fs.statSync(path.join(src, rel)); return st.isFile() ? st.size : -1; } catch { return -1; } };
+  const c = L.checkPack(def, sizeOf);
+  if (c.errors.length) fail("the pack has problems:\n  " + c.errors.join("\n  "));
+  let spaceId = null;
+  if (o.use) {
+    const cfg = config();
+    spaceId = o.space || L.spaceAt(process.cwd(), cfg.spaces, WIN);
+    if (!spaceId || !cfg.spaces?.[spaceId]) fail("this folder is in no Space k-chan knows: the user turns it on first (Space right-click → Enable Chan)", 2);
+  }
+  const dest = path.join(D, "characters", id);
+  fs.rmSync(dest, { recursive: true, force: true });
+  for (const rel of c.files) { fs.mkdirSync(path.dirname(path.join(dest, rel)), { recursive: true }); fs.copyFileSync(path.join(src, rel), path.join(dest, rel)); }
+  writeJSON(path.join(dest, "character.json"), def);
+  for (const w of c.warnings) console.log("note: " + w);
+  if (spaceId) {
+    const err = applyConfig({ act: "save", space: spaceId, character: id, states: {} });
+    if (err) fail(err);
+    ask({ ui: "changed", space: spaceId });
+  }
+  console.log(`k-chan: character ${id} installed (${c.files.length} files)` + (spaceId ? ` and put on ${config().spaces[spaceId].name || spaceId}` : "; pick it in Chan config, or run again with --use"));
 } else if (cmd === "spaces") {
   console.log(JSON.stringify(config().spaces || {}));
 } else if (cmd === "stop") {
@@ -1102,6 +1140,7 @@ if (cmd === "run") {
   console.log(`k-chan: ${terminal} → ${o.clear ? "(follows herdr-core again)" : name}${watching() ? "" : "  (the watcher is not running; it takes effect once it starts)"}`);
 } else {
   console.error("usage: watch.mjs start|run|stop|show [NAME [ADDRESS]] [--space ID]|states|state NAME [--line TEXT] [--terminal T]|state --clear\n" +
-    "       watch.mjs enable|disable --space ID [--name NAME] [--path FOLDER]|config [--space ID [--name NAME] [--path FOLDER]]|spaces");
+    "       watch.mjs enable|disable --space ID [--name NAME] [--path FOLDER]|config [--space ID [--name NAME] [--path FOLDER]]|spaces\n" +
+    "       watch.mjs characters|add-character FOLDER [--id ID] [--use [--space ID]]");
   process.exit(2);
 }

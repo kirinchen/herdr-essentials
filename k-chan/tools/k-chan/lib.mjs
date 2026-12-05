@@ -153,6 +153,46 @@ export function safeRel(rel) {
   return parts.join("/");
 }
 
+/**
+ * Checks a character pack before it is installed (`watch.mjs add-character`): its character.json
+ * (`def`) and the files it lists, through sizeOf(rel) → bytes, or -1 when missing.
+ * { errors, warnings, files }: files are the safe relative paths to copy (character.json aside).
+ */
+export const PACK_IMAGE = [".webp", ".png", ".gif", ".svg"], PACK_SOUND = [".ogg", ".wav", ".mp3", ".m4a"];
+export function checkPack(def, sizeOf, max = 4 << 20) {
+  const errors = [], warnings = [], files = new Set();
+  if (!def || typeof def !== "object" || !def.states || typeof def.states !== "object") {
+    return { errors: ["character.json needs a \"states\" object"], warnings, files: [] };
+  }
+  const file = (state, kind, rel, exts) => {
+    const safe = safeRel(rel);
+    if (!safe) return errors.push(`${state}: ${kind} "${rel}" must be a path inside the pack folder`);
+    if (!exts.includes(safe.slice(safe.lastIndexOf(".")).toLowerCase())) return errors.push(`${state}: ${kind} ${safe} must be ${exts.join(" / ")}`);
+    const n = sizeOf(safe);
+    if (n < 0) return errors.push(`${state}: ${kind} ${safe} is missing`);
+    if (n > max) return errors.push(`${state}: ${kind} ${safe} is over 4 MB`);
+    files.add(safe);
+  };
+  for (const [name, st] of Object.entries(def.states)) {
+    if (!/^[\w-]{1,40}$/.test(name)) { errors.push(`state name "${name}": letters, digits, - and _ only`); continue; }
+    if (!st || typeof st !== "object") { errors.push(`${name}: must be an object`); continue; }
+    if (st.anim) {
+      const a = animOf(name, def);
+      if (!a) errors.push(`${name}: anim needs a "file"`);
+      else {
+        file(name, "anim", a.file, PACK_IMAGE);
+        if (st.anim.frames !== undefined && !a.frames) errors.push(`${name}: anim frames must be a number above 1`);
+      }
+    }
+    for (const v of Array.isArray(st.voice) ? st.voice : st.voice ? [st.voice] : []) file(name, "voice", v, PACK_SOUND);
+    if (st.lines !== undefined && (!Array.isArray(st.lines) || st.lines.some((l) => typeof l !== "string"))) errors.push(`${name}: lines must be a list of strings`);
+  }
+  for (const s of ["idle", "working", "blocked", "done"]) {
+    if (!def.states[s]?.anim) warnings.push(`${s} has no anim: the window shows the default drawing for it`);
+  }
+  return { errors, warnings, files: [...files] };
+}
+
 /** Picks one of the character's voice files for the state (relative to its folder), or null. */
 /**
  * The short reply to show for an agent's answer: its first sentence, without markdown, at most

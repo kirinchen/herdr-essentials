@@ -94,6 +94,14 @@ Your own settings for the Space (on/off, background, opacity, states changed in 
 
 Keep characters, animations and voices out of this repo unless their license allows it.
 
+### Asking an agent to make one
+
+The `k-chan` plugin's second skill, `k-chan-make`, has the Space's agent make a whole character when you ask ("make me a shiba as my agent-chan"): the four states' animations, lines, `character.json`, then `watch.mjs add-character FOLDER --id ID --use` checks the pack (files there, image / sound types, 4 MB each, paths inside the folder), copies it to `characters/<id>/`, puts it on the Space, and `show --here` pops it up. `watch.mjs characters` lists what is installed; `set --character ID` (or `none`) switches. Three routes, the agent says what each costs before starting:
+
+- **2D by code** (SVG + CSS, the default): free, minutes, no keys. The way the cat is made.
+- **AI video** (image-to-video, first and last frame the same picture so it loops; cut out with rembg; an animated WebP): with your own API key, about $0.25 a 5-second clip. Natural motion; it may add things you didn't ask for.
+- **Unity**: your Unity and your own models and animations, rendered frame by frame over black and white (alpha from the difference) into sprite sheets. **k-chan comes with no models or animations**; store assets usually only let you share the rendered result.
+
 ### The built-in cat
 
 `k-chan/characters/cat/make.mjs` makes a whole character by code, no images or recordings: an orange cat whose states are SVGs animated with CSS (idle, working on a tiny laptop, blocked with a question mark, done waving, move hopping, drag scruffed and kicking, pet purring, eat chewing a fish, poke startled, hunt crouched and wiggling), and whose sounds are synthesised (meows short and long, a questioning meow, a trill, chirps, chattering at prey, munching, a scared yowl, a hiss, purring). `./install.sh` writes it to `<App home>/data/k-chan/characters/cat/`; pick 「cat」 in a Space's config window (a repo's own `.k-chan/` still comes first). `sounds/` there has each sound on its own.

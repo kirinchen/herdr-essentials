@@ -20,7 +20,7 @@ jobs:
         include:
           - { os: ubuntu-22.04, asset: k-float-linux-x86_64 }
           - { os: windows-2022, asset: k-float-windows-x86_64.exe }
-          - { os: macos-14, asset: k-float-macos-universal }
+          - { os: macos-latest, asset: k-float-macos-universal }
     runs-on: ${{ matrix.os }}
     defaults: { run: { shell: bash, working-directory: k-float/tools/k-float } }
     steps:

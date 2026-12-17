@@ -6,11 +6,14 @@ import { h_flex, v_flex } from "gpui-base";
 import { theme, spaces, knownAgents, run, closeOverlay, props, shared, setShared, exec, appHome } from "herdr";
 import { system } from "./inspect.js";
 import { check, there } from "./has.js";
-import { kindOf, list as sessions, resumeArgs, ago } from "./sessions.js";
+import { kindOf, list as sessions, resumeArgs, ago, newSessionId } from "./sessions.js";
 
 // The last agents each machine reported (the shipped new-menu's cache), shown while checking again.
 const KNOWN = "new-menu.agents";
 const YOLO_KEY = "k-spaces.yolo";
+// The Claude Code sessions each space started ({ [space id]: [id, newest last] }): its "+" lists only those.
+const SESSIONS = "k-spaces.sessions";
+const KEEP = 50;
 
 // Each agent's "don't ask me anything" flag, by its key or its program's name.
 const YOLO = {
@@ -51,8 +54,17 @@ export default class AgentMenu extends View {
   // `session`: go on with that one (Claude Code's --resume) instead of a new one.
   start(agent, session = null) {
     const flags = this.yolo ? yoloFlags(agent) : null;
+    const kind = kindOf(agent);
+    // A new Claude Code session gets its id here, kept under this space so its list shows only its own.
+    let fresh = [];
+    if (kind === "claude" && !session && this.spaceId) {
+      const id = newSessionId();
+      fresh = ["--session-id", id];
+      const all = shared(SESSIONS) ?? {};
+      setShared(SESSIONS, { ...all, [this.spaceId]: [...(all[this.spaceId] ?? []), id].slice(-KEEP) });
+    }
     // Its own flags first: Codex's "resume <id>" is a subcommand, and flags after it are that subcommand's.
-    run("tab.new", { name: agent.name, space: this.spaceId, argv: [...agent.run, ...(flags ?? []), ...(session ? resumeArgs(session, kindOf(agent)) : [])] });
+    run("tab.new", { name: agent.name, space: this.spaceId, argv: [...agent.run, ...(flags ?? []), ...fresh, ...(session ? resumeArgs(session, kind) : [])] });
     this.close();
   }
 
@@ -66,7 +78,9 @@ export default class AgentMenu extends View {
     this.checking = agent.key; cx.notify();
     cx.spawn(async (cx) => {
       let found = [];
-      try { found = await sessions(exec, { folder: space.folder, machine: this.machine, kind, posix: kind === "claude" ? (await system(this.machine)).posix : true }); } catch {}
+      // Claude Code: only the sessions this space started (start() keeps them); Codex and agy: the folder's.
+      const ids = kind === "claude" ? (shared(SESSIONS)?.[space.id] ?? []) : undefined;
+      try { found = await sessions(exec, { folder: space.folder, machine: this.machine, kind, ids, posix: kind === "claude" ? (await system(this.machine)).posix : true }); } catch {}
       this.checking = null;
       if (!found.length) { this.start(agent); return; }
       this.picking = { agent, sessions: found };

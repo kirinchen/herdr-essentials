@@ -6,7 +6,45 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { projectDir, parse, parseJson, ago, isClaude, kindOf, resumeArgs, POSIX, list } from "../vscode-layout/mods/k-spaces/sessions.js";
+import { projectDir, parse, parseJson, ago, isClaude, kindOf, resumeArgs, POSIX, PS, list, newSessionId } from "../vscode-layout/mods/k-spaces/sessions.js";
+
+const V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+test("newSessionId: a v4 UUID, with or without the runtime's randomUUID", () => {
+  assert.match(newSessionId(), V4);
+  assert.notEqual(newSessionId(), newSessionId());
+  const had = Object.getOwnPropertyDescriptor(globalThis, "crypto");
+  Object.defineProperty(globalThis, "crypto", { value: undefined, configurable: true, writable: true });
+  try { for (let i = 0; i < 50; i++) assert.match(newSessionId(), V4); }
+  finally { if (had) Object.defineProperty(globalThis, "crypto", had); else delete globalThis.crypto; }
+});
+
+test("the script with ids: only those, picked before the newest 12; [] → none without running anything", { skip: process.platform === "win32" }, async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "k-sess-ids-"));
+  try {
+    const dir = path.join(home, ".claude", "projects", projectDir("/w/repo"));
+    fs.mkdirSync(dir, { recursive: true });
+    const put = (id, text, t) => { const f = path.join(dir, `${id}.jsonl`); fs.writeFileSync(f, `{"type":"last-prompt","lastPrompt":"${text}"}\n`); fs.utimesSync(f, t, t); };
+    put("mine0001-old", "本 space 舊的", 1000);
+    put("mine0002-new", "本 space 新的", 1500);
+    for (let i = 0; i < 15; i++) put(`other${String(i).padStart(3, "0")}-x`, `別的 space ${i}`, 2000 + i);
+    const exec = async (cmd, args) => { const r = spawnSync(cmd, args, { env: { ...process.env, HOME: home }, encoding: "utf8" }); return { code: r.status, stdout: r.stdout }; };
+    assert.deepEqual(await list(exec, { folder: "/w/repo", ids: ["mine0001-old", "mine0002-new", "gone0003-x"] }), [
+      { id: "mine0002-new", at: 1500000, title: "", prompt: "本 space 新的" },
+      { id: "mine0001-old", at: 1000000, title: "", prompt: "本 space 舊的" },
+    ]);
+    assert.deepEqual(await list(exec, { folder: "/w/repo", ids: ["gone0003-x"] }), []);
+    let ran = false;
+    assert.deepEqual(await list(async () => { ran = true; return { stdout: "" }; }, { folder: "/w/repo", ids: [] }), []);
+    assert.equal(ran, false);
+    // no ids: the folder's newest 12, as before
+    assert.equal((await list(exec, { folder: "/w/repo" })).length, 12);
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});
+
+test("PS: ids filter before the newest are taken; none → as before", () => {
+  assert.ok(PS("d", ["aaaaaaaa-1", "bbbbbbbb-2"]).includes("? { @('aaaaaaaa-1','bbbbbbbb-2') -contains $_.BaseName } | Sort-Object"));
+  assert.ok(PS("d").includes("-Filter *.jsonl | Sort-Object"));
+});
 
 test("projectDir: every other character becomes a dash", () => {
   assert.equal(projectDir("/home/k/my.repo_x/"), "-home-k-my-repo-x");

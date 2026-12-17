@@ -40,8 +40,9 @@ export const resumeArgs = (id, kind = "claude") => (kind === "codex" ? ["resume"
 // took minutes on one, 2026-11-26 on the laptop).
 // Newest first: a marker line, then that session's last title record, last prompt record, and how it
 // was started ("entrypoint":"cli", or "sdk-cli" for a headless run); any of them may be missing.
-export const POSIX = `d="$HOME/.claude/projects/$1"; [ -d "$d" ] || exit 0; ls -t "$d"/*.jsonl 2>/dev/null | head -${MAX} | while IFS= read -r f; do m=$(stat -c %Y "$f" 2>/dev/null || stat -f %m "$f"); b=\${f##*/}; echo "<<S \${b%.jsonl} $m>>"; tail -c 400000 "$f" | grep -a '"type":"[a-z]*-title"' | tail -1 | cut -c1-800; tail -c 400000 "$f" | grep -a '"type":"last-prompt"' | tail -1 | cut -c1-1200; tail -c 400000 "$f" | grep -a -o '"entrypoint":"[^"]*"' | tail -1; done`;
-export const PS = (dir) => `$ErrorActionPreference='SilentlyContinue'; [Console]::OutputEncoding=[Text.Encoding]::UTF8; $d=Join-Path $env:USERPROFILE '.claude\\projects\\${dir}'; if(Test-Path -LiteralPath $d){ Get-ChildItem -LiteralPath $d -Filter *.jsonl | Sort-Object LastWriteTime -Descending | Select-Object -First ${MAX} | % { "<<S $($_.BaseName) $([DateTimeOffset]::new($_.LastWriteTimeUtc).ToUnixTimeSeconds())>>"; $fs=[IO.File]::Open($_.FullName,'Open','Read','ReadWrite'); $n=[int][Math]::Min($fs.Length,400000); [void]$fs.Seek(-$n,'End'); $b=New-Object byte[] $n; $r=0; while($r -lt $n){ $k=$fs.Read($b,$r,$n-$r); if($k -le 0){ break }; $r+=$k }; $fs.Close(); $t=[Text.Encoding]::UTF8.GetString($b,0,$r) -split [char]10; ($t | Select-String -Pattern '"type":"[a-z]*-title"' | Select-Object -Last 1).Line; ($t | Select-String -SimpleMatch '"type":"last-prompt"' | Select-Object -Last 1).Line; $e=($t | Select-String -Pattern '"entrypoint":"[^"]*"' | Select-Object -Last 1); if($e){ $e.Matches[0].Value } } }`;
+// Ids after the directory (sh) or `ids` (PowerShell): only those sessions, picked before the newest MAX are taken.
+export const POSIX = `d="$HOME/.claude/projects/$1"; [ -d "$d" ] || exit 0; shift; n=$#; for i; do [ -f "$d/$i.jsonl" ] && set -- "$@" "$d/$i.jsonl"; done; shift $n; if [ $n -gt 0 ]; then [ $# -gt 0 ] || exit 0; ls -t "$@"; else ls -t "$d"/*.jsonl 2>/dev/null; fi | head -${MAX} | while IFS= read -r f; do m=$(stat -c %Y "$f" 2>/dev/null || stat -f %m "$f"); b=\${f##*/}; echo "<<S \${b%.jsonl} $m>>"; tail -c 400000 "$f" | grep -a '"type":"[a-z]*-title"' | tail -1 | cut -c1-800; tail -c 400000 "$f" | grep -a '"type":"last-prompt"' | tail -1 | cut -c1-1200; tail -c 400000 "$f" | grep -a -o '"entrypoint":"[^"]*"' | tail -1; done`;
+export const PS = (dir, ids = null) => `$ErrorActionPreference='SilentlyContinue'; [Console]::OutputEncoding=[Text.Encoding]::UTF8; $d=Join-Path $env:USERPROFILE '.claude\\projects\\${dir}'; if(Test-Path -LiteralPath $d){ Get-ChildItem -LiteralPath $d -Filter *.jsonl | ${ids ? `? { @(${ids.map((i) => `'${i}'`).join(",")}) -contains $_.BaseName } | ` : ""}Sort-Object LastWriteTime -Descending | Select-Object -First ${MAX} | % { "<<S $($_.BaseName) $([DateTimeOffset]::new($_.LastWriteTimeUtc).ToUnixTimeSeconds())>>"; $fs=[IO.File]::Open($_.FullName,'Open','Read','ReadWrite'); $n=[int][Math]::Min($fs.Length,400000); [void]$fs.Seek(-$n,'End'); $b=New-Object byte[] $n; $r=0; while($r -lt $n){ $k=$fs.Read($b,$r,$n-$r); if($k -le 0){ break }; $r+=$k }; $fs.Close(); $t=[Text.Encoding]::UTF8.GetString($b,0,$r) -split [char]10; ($t | Select-String -Pattern '"type":"[a-z]*-title"' | Select-Object -Last 1).Line; ($t | Select-String -SimpleMatch '"type":"last-prompt"' | Select-Object -Last 1).Line; $e=($t | Select-String -Pattern '"entrypoint":"[^"]*"' | Select-Object -Last 1); if($e){ $e.Matches[0].Value } } }`;
 
 // Codex's and agy's sessions for a folder, newest first, as one line of JSON on stdout:
 //   node -e NODE <codex|agy> <folder>
@@ -146,6 +147,18 @@ export function parseJson(stdout) {
     .filter((s) => s.title || s.prompt);
 }
 
+/** A new Claude Code session's id (`claude --session-id`): the runtime's randomUUID when it has one,
+ *  else a v4 made from Math.random. */
+export function newSessionId() {
+  const id = globalThis.crypto?.randomUUID?.();
+  if (id) return id;
+  const h = Array.from({ length: 32 }, () => Math.floor(Math.random() * 16).toString(16));
+  h[12] = "4";
+  h[16] = "89ab"[Math.floor(Math.random() * 4)];
+  const s = h.join("");
+  return `${s.slice(0, 8)}-${s.slice(8, 12)}-${s.slice(12, 16)}-${s.slice(16, 20)}-${s.slice(20)}`;
+}
+
 /** "3m", "5h", "2d": how long ago. */
 export function ago(at, now = Date.now()) {
   const m = Math.max(0, Math.round((now - at) / 60000));
@@ -153,13 +166,16 @@ export function ago(at, now = Date.now()) {
 }
 
 /** An agent's sessions in `folder` on `machine` (null: this one). `kind`: "claude" (default), "codex", "agy".
- *  `exec`: herdr's; `posix`: that machine's shell (only Claude Code's list asks). */
-export async function list(exec, { folder, machine = null, posix = true, kind = "claude" }) {
+ *  `exec`: herdr's; `posix`: that machine's shell (only Claude Code's list asks).
+ *  `ids` (Claude Code only): just these sessions (the space's own, newSessionId()); [] → none. */
+export async function list(exec, { folder, machine = null, posix = true, kind = "claude", ids = null }) {
   if (!folder) return [];
   const on = { on: machine ?? null, timeout: 20000 };
   if (kind === "codex" || kind === "agy") return parseJson((await exec("node", ["-e", NODE, kind, folder], on)).stdout);
   const dir = projectDir(folder);
   if (!dir) return [];
-  const r = posix ? await exec("sh", ["-c", POSIX, "k-sessions", dir], on) : await exec("powershell.exe", ["-NoProfile", "-Command", PS(dir)], on);
+  const only = Array.isArray(ids) ? ids.filter((i) => typeof i === "string" && /^[0-9A-Za-z-]{8,64}$/.test(i)) : null;
+  if (only && !only.length) return [];
+  const r = posix ? await exec("sh", ["-c", POSIX, "k-sessions", dir, ...(only ?? [])], on) : await exec("powershell.exe", ["-NoProfile", "-Command", PS(dir, only)], on);
   return parse(r.stdout);
 }

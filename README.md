@@ -1,5 +1,7 @@
 # herdr-essentials
 
+English: [README.en.md](README.en.md)
+
 日常用得到的 Herdr App mod(herdr-app 0.1.16 起)。
 
 分成幾包,每包一個資料夾,格式照 [herdr.dev](https://herdr.dev/gallery/) 的 gallery(資料夾裡跟 App home 一樣是 `mods/<名>/`,加 `RECIPE.md`、`preview.png`):

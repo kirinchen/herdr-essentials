@@ -71,7 +71,7 @@ export default class WorkspaceStatus extends View {
         else { run("layout.select", { stack: "panel-body", child: id }); run("layout.show", { id: "panel" }); }
       });
     };
-    return h_flex().size_full().px(14).gap(16).items_center().bg(t.chrome).border_t(1).border_color(t.border).text_size(11.8).text_color(t.muted)
+    return h_flex().size_full().px(10).gap(8).items_center().bg(t.chrome).border_t(1).border_color(t.border).text_size(11.8).text_color(t.muted)
       .child(label(space?.machine ? "server" : "monitor", space?.machine ?? "This computer"))
       .when(Boolean(space?.branch), el => el.child(gh ? link("status-branch", label("branch", space.branch), branchUrl(gh, space.branch)) : label("branch", space.branch)))
       .when(typeof prs === "number", el => el.child(link("status-prs", h_flex().gap(5).items_center().child(svg("mods/k-status/pull-request.svg").size(13))

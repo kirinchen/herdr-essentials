@@ -8,7 +8,7 @@ A **看畫面** button (an eye icon) for any layout, left of Capture. Capture ha
 - What is lent: every window of the last used program that is not Herdr. VoiceType says which one in a notification.
 - It ends when the agent says it is done, after a while unused, or from VoiceType's tray menu.
 - A shell, or an agent on a machine that can't ssh to this one: a notification says why, nothing is pasted.
-- Speaking: hold VoiceType's `Alt+O` with Herdr in front; the words go to the focused terminal and are sent.
+- Speaking: press VoiceType's `Alt+O` with Herdr in front, pick the program to show, speak; the words go to the focused terminal and are sent.
 - Command for a key: `k-screen.lend`. Off Windows the block is empty.
 
 ## Built from

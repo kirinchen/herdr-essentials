@@ -46,7 +46,7 @@ export default class Screen extends View {
       .when(windows() && Boolean(focused()?.terminal), (el) => el.child(h_flex().id("lend").h(22).px(7).gap(5).flex_none().items_center().rounded(5)
         .bg(t.chrome).text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground))
         .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-        .tooltip("看畫面:讓這個 agent 看、操作你剛才用的程式(也可以按住 Alt+O 用說的)")
+        .tooltip("看畫面:讓這個 agent 看、操作你剛才用的程式(也可以按 Alt+O 用說的)")
         .on_click((_e, cx) => { cx.stop_propagation(); cx.spawn(async (cx) => lend(cx)); })
         .child(svg("mods/k-screen/screen.svg").size(14))));
   }

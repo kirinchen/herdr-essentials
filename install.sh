@@ -180,6 +180,20 @@ if grep -q '"k-attach"' "$K" && ! grep -q '"k-lens"' "$K"; then
     fs.writeFileSync(f, JSON.stringify(l, null, 2) + "\n");'; then echo "layout: k-main 的 Attach 左邊放 k-lens(Capture)"
   else echo "layout: k-lens 沒放進 k-main(找不到 k-attach 或沒有 node)" >&2; fi
 fi
+# k-screen(看畫面:把剛才用的程式借給這格 agent 看,要 Windows 的 VoiceType):放在 k-lens 左邊,只在 Windows。重跑不會重複放。
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) if grep -q '"k-lens"' "$K" && ! grep -q '"k-screen"' "$K"; then
+  if command -v node >/dev/null && K="$K" node -e '
+    const fs = require("fs"), f = process.env.K, l = JSON.parse(fs.readFileSync(f, "utf8"));
+    let done = false;
+    (function walk(n) {
+      const i = (n.children ?? []).findIndex((c) => c.type === "block" && c.content?.mod === "k-lens");
+      if (i >= 0 && !done) { n.children.splice(i, 0, { id: "screen", type: "block", content: { mod: "k-screen" }, size: { px: 34 } }); done = true; }
+      else (n.children ?? []).forEach(walk);
+    })(l);
+    if (!done) process.exit(1);
+    fs.writeFileSync(f, JSON.stringify(l, null, 2) + "\n");'; then echo "layout: k-main 的 Capture 左邊放 k-screen(看畫面)"
+  else echo "layout: k-screen 沒放進 k-main(找不到 k-lens 或沒有 node)" >&2; fi
+fi;; esac
 # k-links(Links:這段對話提到的連結與改過的檔):右側面板 Files / Changes 旁邊多一頁,按鈕在 k-status。重跑不會重複放。
 if ! grep -q '"k-links"' "$K"; then
   if command -v node >/dev/null && K="$K" node -e '

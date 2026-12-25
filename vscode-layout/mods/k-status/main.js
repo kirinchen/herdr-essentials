@@ -80,7 +80,7 @@ export default class WorkspaceStatus extends View {
         this.width = width;
         if (was === undefined || (was >= 620) !== (width >= 620) || (was < 480) !== (width < 480)) cx.notify();
       })
-      .px(tight ? 10 : 14).gap(tight ? 10 : 16).items_center().bg(t.chrome).border_t(1).border_color(t.border).text_size(11.8).text_color(t.muted)
+      .px(tight ? 10 : 14).gap(tight ? 8 : 16).items_center().bg(t.chrome).border_t(1).border_color(t.border).text_size(11.8).text_color(t.muted)
       .when(Boolean(space?.branch), el => el.child(gh ? link("status-branch", label("branch", space.branch), branchUrl(gh, space.branch)).flex_initial() : label("branch", space.branch).flex_initial()))
       .when(typeof prs === "number", el => el.child(link("status-prs", h_flex().gap(5).flex_none().items_center().child(svg("mods/k-status/pull-request.svg").size(13))
         .child(`${prs} ${prs === 1 ? "PR" : "PRs"}`), pullsUrl(gh))))

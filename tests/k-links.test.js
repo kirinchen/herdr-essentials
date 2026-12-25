@@ -79,7 +79,7 @@ test("opensIn: only what shows something goes to the system", () => {
   for (const f of ["run.exe", "a.sh", "a.bat", "x.desktop", "a.html", "a.md", "a.png.exe"]) assert.equal(opensIn(f), "text", f);
 });
 
-test("SCRIPT: 👉 lines, and what the replies end on", { skip: process.platform === "win32" }, () => {
+test("SCRIPT: 👉 lines, the newest words for each thing", { skip: process.platform === "win32" }, () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "k-links-test-"));
   try {
     const work = path.join(home, "work"), id = "11111111-2222-3333-4444-555555555555", log = path.join(home, "projects/p", id + ".jsonl");
@@ -94,17 +94,12 @@ test("SCRIPT: 👉 lines, and what the replies end on", { skip: process.platform
 - 👉 **[SPEC](SPEC.md)** — 看第 3 節
 👉 說明:看一下 \`${work}/a b/說明.md\`
 👉 不在的檔 ${work}/none.md
-👉 沒有連結的一句話`));
+👉 沒有連結的一句話
+👉 縮寫 — x https://github.com/…/pull/74`));
     const first = ask(), at = (r) => r.marks.map((m) => [m.title, m.note, m.at.replace(work + "/", "")]);
     assert.deepEqual(new Set(at(first).map(String)), new Set([["PR #74", "要 merge", "https://github.com/o/r/pull/74"], ["SPEC", "看第 3 節", "SPEC.md"], ["說明:看一下", null, "a b/說明.md"]].map(String)));
-    const replies = () => ask().items.filter((i) => i.reply).map((i) => i.at);
-    assert.ok(replies().includes("https://end.example/"));
-    assert.ok(!replies().includes("https://middle.example/"));
-    // More work in the same turn: the earlier text was not the reply after all.
+    assert.ok(!first.items.some((i) => i.at === "https://github.com/"), "a shortened address is none");
     fs.appendFileSync(log, line("assistant", "👉 PR #74 — 改好了,再看一次 https://github.com/o/r/pull/74/files"));
-    assert.ok(!replies().includes("https://end.example/"));
-    fs.appendFileSync(log, line("user", "ok") + line("assistant", "https://second.example/"));
-    assert.ok(replies().includes("https://second.example/") && replies().includes("https://github.com/o/r/pull/74/files"));
     const you = forYou(ask());
     assert.deepEqual(you.items.filter((i) => i.title === "PR #74").map((i) => i.note), ["改好了,再看一次"], "one row for a PR, the newest words");
   } finally { fs.rmSync(home, { recursive: true, force: true }); }
@@ -134,9 +129,8 @@ test("same, once, forYou, keepSeen", () => {
   assert.notEqual(same(url("https://a.example/#/one")), same(url("https://a.example/#/two")));
   assert.notEqual(same(url("https://a.example/?p=1")), same(url("https://a.example/?p=2")));
   assert.deepEqual(once([url("https://a.example/x#b"), url("https://a.example/x", { title: "X" })]).map((i) => [i.at, i.title]), [["https://a.example/x#b", "X"]]);
-  const mark = url("https://a.example/x", { title: "X", note: "look" }), list = { marks: [mark], items: [url("https://b.example/", { reply: 5 })] };
-  assert.equal(forYou(list).from, "marks");
-  assert.equal(forYou({ marks: [], items: list.items }).items[0].time, 5);
+  const mark = url("https://a.example/x", { title: "X", note: "look" }), list = { marks: [mark], items: [url("https://b.example/")] };
+  assert.deepEqual(forYou({ marks: [], items: list.items }).items, [], "only what was handed over");
   const done = { [same(mark)]: stamp(mark) };
   assert.deepEqual([forYou(list, done).items.length, forYou(list, done).done.length], [0, 1]);
   assert.equal(forYou({ marks: [{ ...mark, time: 2 }] }, done).items.length, 1, "handed over again");

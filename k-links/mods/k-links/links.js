@@ -43,12 +43,10 @@ export function once(items) {
 /** What ✓ remembers: handed over again (later, or in other words) is a new stamp. */
 export const stamp = (item) => (item.seen ? `${item.title ?? ""}|${item.note ?? ""}` : String(item.time));
 
-/** "For you": the 👉 lines; a conversation without any: what the replies end on. `done`: { same: stamp }. */
+/** "For you": the 👉 lines and nothing else. `done`: { same: stamp }. */
 export function forYou(list, done = {}) {
-  const marks = list?.marks ?? [], from = marks.length ? "marks" : "replies";
-  const all = once(marks.length ? marks : (list?.items ?? []).filter((i) => i.reply).map((i) => ({ ...i, time: i.reply })).sort((a, b) => b.time - a.time));
-  const isDone = (i) => done[same(i)] === stamp(i);
-  return { from, items: all.filter((i) => !isDone(i)), done: all.filter(isDone) };
+  const all = once(list?.marks), isDone = (i) => done[same(i)] === stamp(i);
+  return { items: all.filter((i) => !isDone(i)), done: all.filter(isDone) };
 }
 
 /** Lines read off a screen have no time: when they were first seen here. Ones that scrolled away stay. */
@@ -91,7 +89,7 @@ export const opensIn = (path) => (/\.(png|jpe?g|gif|webp|bmp|pdf|mp4|mov|webm|mk
 // and the next run reads only what came after.
 export const SCRIPT = String.raw`
 const fs = require('fs'), os = require('os'), path = require('path'), cp = require('child_process');
-const VERSION = 2, KEEP = { tool: 600, shell: 2000, said: 2000, edit: 2000 }, SHOW = 400;
+const VERSION = 3, KEEP = { tool: 600, shell: 2000, said: 2000, edit: 2000 }, SHOW = 400;
 const job = JSON.parse(Buffer.from(process.argv[1], 'base64').toString('utf8'));
 const win = process.platform === 'win32', home = os.homedir();
 const base = process.env.CLAUDE_CONFIG_DIR || path.join(home, '.claude');
@@ -119,11 +117,10 @@ function transcript(id) {
   return best && best.file;
 }
 const RANK = { tool: 0, shell: 1, said: 2, edit: 3 };
-let found = new Map(), marks = new Map(), touched = null, last = null;
+let found = new Map(), marks = new Map();
 function add(kind, at, time, from, title) {
   if (!at || at.length > 1500) return;
   const key = kind + ' ' + at, was = found.get(key);
-  if (touched) touched.add(key);
   const next = was || { kind: kind, at: at, time: 0, from: from, title: null };
   if (from === 'shell' && !next.shell) next.shell = time; // the first command that named it
   if (RANK[from] > RANK[next.from]) next.from = from;
@@ -160,7 +157,8 @@ function text(s, time, from, cwd) {
     return ' ';
   });
   // ...unless it starts a folder or file name of its own: https://host/docs/<CJK>.md, not https://host/<CJK>.
-  s = s.replace(LINK, (u) => { url(u, time, from); return ' '; });
+  // One that was shortened with an ellipsis is no address.
+  s = s.replace(LINK, (u, i, all) => { if (all[i + u.length] !== '\u2026') url(u, time, from); return ' '; });
   if (from === 'tool') return;
   s = s.replace(/\x60([^\x60\n]{2,400})\x60/g, (all, p) => { file(p); return ' '; });
   s.replace(/(^|[\s(\[\x22'\u3000-\u303f\uff00-\uff20])((?:~?\/|[A-Za-z]:[\\/])[^\s\x22'<>|\u3000-\u303f\uff00-\uff20]{2,400})/g, (all, b, p) => { file(tidy(p)); return all; });
@@ -177,7 +175,7 @@ function mark(line, time, cwd) {
     let p = to; try { p = decodeURIComponent(to); } catch (e) {}
     return (/^https?:/i.test(to) ? link(to) : take('file', whole(p, cwd))) ? title : all;
   });
-  rest = rest.replace(LINK, (u) => (link(u) ? ' ' : u));
+  rest = rest.replace(LINK, (u, i, all) => (all[i + u.length] !== '\u2026' && link(u) ? ' ' : u));
   rest = rest.replace(/\x60([^\x60]{2,600})\x60/g, (all, p) => (take('file', whole(p, cwd)) ? ' ' : all));
   rest = rest.replace(/(^|\s)((?:~?[\\/]|[A-Za-z]:[\\/])\S+)/g, (all, b, p) => (take('file', whole(tidy(p), cwd)) ? ' ' : all));
   if (!at) return;
@@ -219,10 +217,6 @@ function shell(command, time, cwd) {
 }
 const ASCII = '[^\\s<>\\x22\'\\x60|\\\\^\\u2018-\\u201f\\u2026\\u3000-\\u9fff\\uac00-\\ud7ff\\uf900-\\ufaff\\uff00-\\uffef]', CJK = '[\\u3040-\\u30ff\\u3400-\\u9fff\\uac00-\\ud7ff]';
 const PART = ASCII.replace('[^', '[^/'), LINK = new RegExp('https?://' + PART + '+(?:/' + PART + '+)+/' + CJK + '(?:' + CJK + '|[\\w.%/#=&?~+-])*|https?://' + ASCII + '+', 'gi');
-function reply() {
-  if (last) for (const k of last.keys) { const i = found.get(k); if (i) i.reply = last.time; }
-  last = null;
-}
 const plain = (c) => (typeof c === 'string' ? c : Array.isArray(c) ? c.filter((b) => b && b.type === 'text').map((b) => b.text).join('\n') : '');
 function record(line, helper) {
   // Cheap look first: most lines have nothing in them, and some are megabytes (pictures).
@@ -236,12 +230,8 @@ function record(line, helper) {
     if (!b) continue;
     if (b.type === 'text') {
       if (helper || d.isMeta || d.isCompactSummary || typeof b.text !== 'string') continue;
-      // What the agent said last before the person's next message: its reply.
-      if (d.type === 'user') reply(); else touched = new Set();
       text(b.text, time, 'said', d.cwd);
       if (d.type === 'user') continue;
-      last = { keys: [...touched], time: time };
-      touched = null;
       for (const l of b.text.replace(/^\s*(\x60{3,}|~{3,})[\s\S]*?(?:^\s*\1|(?![\s\S]))/gm, '').split('\n')) mark(l, time, d.cwd);
     }
     else if (b.type === 'tool_use' && /^(Write|Edit|MultiEdit|NotebookEdit)$/.test(b.name)) { const p = b.input && (b.input.file_path || b.input.notebook_path); if (typeof p === 'string') { const f = whole(p, d.cwd); if (f) add('file', f, time, 'edit'); } }
@@ -279,11 +269,11 @@ function main() {
   if (!file) return say({ session: s.sessionId, items: [], marks: [] });
   const cache = path.join(process.env.XDG_CACHE_HOME || path.join(home, '.cache'), 'k-links'), kept = path.join(cache, s.sessionId + '.json');
   let read = {};
-  try { const k = JSON.parse(fs.readFileSync(kept, 'utf8')); if (k.version === VERSION && k.file === file) { read = k.read; found = new Map(k.items.map((i) => [i.kind + ' ' + i.at, i])); marks = new Map(k.marks.map((i) => [i.kind + ' ' + i.at, i])); last = k.last; } } catch (e) {}
+  try { const k = JSON.parse(fs.readFileSync(kept, 'utf8')); if (k.version === VERSION && k.file === file) { read = k.read; found = new Map(k.items.map((i) => [i.kind + ' ' + i.at, i])); marks = new Map(k.marks.map((i) => [i.kind + ' ' + i.at, i])); } } catch (e) {}
   const files = [file], helpers = path.join(file.slice(0, -6), 'subagents');
   try { for (const f of fs.readdirSync(helpers)) if (f.endsWith('.jsonl')) files.push(path.join(helpers, f)); } catch (e) {}
   // Written over with something shorter: from the start again.
-  if (files.some((f) => read[f] > fs.statSync(f).size)) { read = {}; found = new Map(); marks = new Map(); last = null; }
+  if (files.some((f) => read[f] > fs.statSync(f).size)) { read = {}; found = new Map(); marks = new Map(); }
   let changed = false;
   for (const f of files) {
     const from = read[f] || 0, to = lines(f, from, (l) => record(l, f !== file));
@@ -298,17 +288,16 @@ function main() {
   if (changed) try {
     fs.mkdirSync(cache, { recursive: true, mode: 0o700 });
     const tmp = kept + '.' + process.pid;
-    fs.writeFileSync(tmp, JSON.stringify({ version: VERSION, file: file, read: read, items: [...found.values()], marks: [...marks.values()], last: last }), { mode: 0o600 });
+    fs.writeFileSync(tmp, JSON.stringify({ version: VERSION, file: file, read: read, items: [...found.values()], marks: [...marks.values()] }), { mode: 0o600 });
     fs.renameSync(tmp, kept);
     for (const f of fs.readdirSync(cache)) { const p = path.join(cache, f); if (Date.now() - fs.statSync(p).mtimeMs > 30 * 86400000) fs.unlinkSync(p); }
   } catch (e) {}
-  reply(); // the one it ends on; the kept copy still waits for what comes
   // A file counts when it is there now, by when it was last changed; a link by when it was last said.
   const items = [];
   for (const i of found.values()) {
     if (i.kind === 'url') { items.push(i); continue; }
     try { const st = fs.statSync(i.at); const at = Math.round(st.mtimeMs), changed = i.shell && at >= i.shell - 1000;
-      if (st.isFile() && (changed || i.from !== 'shell')) items.push({ kind: i.kind, at: i.at, title: i.title, from: changed ? 'edit' : i.from, time: at, reply: i.reply }); } catch (e) {}
+      if (st.isFile() && (changed || i.from !== 'shell')) items.push({ kind: i.kind, at: i.at, title: i.title, from: changed ? 'edit' : i.from, time: at }); } catch (e) {}
   }
   items.sort((a, b) => b.time - a.time);
   const main = items.filter((i) => i.from !== 'tool').slice(0, SHOW), tools = items.filter((i) => i.from === 'tool').slice(0, SHOW / 2);

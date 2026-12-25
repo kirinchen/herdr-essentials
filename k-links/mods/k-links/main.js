@@ -138,7 +138,6 @@ export default class Links extends View {
     const empty = this.error ?? (!this.at ? "No terminal" : !list ? "Reading the conversation…" : all.length ? "Nothing matches"
       : you ? (this.showDone ? "Nothing here" : mine.done.length ? "All done" : "Nothing for you to open yet")
       : list.screen ? "Every link and file: only for Claude Code. For other programs, see For you" : "No links or files yet");
-    const line = (text) => div().px(8).py(5).text_size(11).text_color(t.dim).child(text);
     return v_flex().id("k-links").size_full().min_h(0).rounded(10).overflow_hidden().bg(t.background).border_1().border_color(t.border).text_color(t.foreground).text_size(13)
       .child(h_flex().h(42).flex_none().px(10).gap(4).items_center().border_b(1).border_color(t.border)
         .child(kind("you", "For you", "What the agent wants you to open: its 👉 lines")).child(div().flex_1())
@@ -148,7 +147,6 @@ export default class Links extends View {
         .child(Input.new(this.input).flex_1().h_full().text_size(12.5).text_color(t.foreground)))
       .child(v_flex().id("links-list").flex_1().min_h(0).overflow_y_scrollbar().p(6)
         .when(Boolean(this.error) && items.length > 0, (el) => el.child(div().p(8).text_size(12).text_color(t.blocked).child(this.error)))
-        .when(mine?.from === "replies" && items.length > 0 && !this.showDone, (el) => el.child(line("No 👉 lines in this conversation: what the replies mention")))
         .children(items.slice(0, ROWS).map(row))
         .when(items.length > ROWS, (el) => el.child(div().p(8).text_size(11).text_color(t.dim).child(`${items.length - ROWS} older ones: type to filter`)))
         .when(!items.length, (el) => el.child(div().p(8).text_size(12).text_color(this.error ? t.blocked : t.dim).child(empty)))

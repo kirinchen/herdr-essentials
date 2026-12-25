@@ -7,7 +7,7 @@ This file is the brief: enough to build Links from an empty folder. The files ne
 ## What you see
 
 - A page "Links" in the side panel, next to Files and Changes, for the focused terminal's Claude Code conversation. Rows: a link or file icon, a title (the Markdown link's text, else the address, or the file's name), a dim second line (address or folder), `edited` for files that were changed, and how long ago.
-- **For you**, the first view: only what the agent handed over, a row for each thing: its name, and below it what to do. ✓ puts a row away (`Show 2 done` has them, ↺ puts one back); handed over again, it is back. Without any 👉 line: what the replies mention, and a line that says so.
+- **For you**, the first view: only what the agent handed over, a row for each thing: its name, and below it what to do. ✓ puts a row away (`Show 2 done` has them, ↺ puts one back); handed over again, it is back. Without any 👉 line it is empty: what an agent merely mentions is only in All.
 - Next to it: All / Files / URLs, every link and file of the conversation (Claude Code only), with `+ output` (also links that were only in a tool's output: search results, logs), and a filter field (words in any order).
 - Click: a link opens in the browser. Pictures, PDF, video, audio and Office files open in the system's program; from another machine they are copied here first (50 MB at most). Everything else opens in Files (`k-files`), whose `←` comes back to Links. Never a program or a script: those are shown as text.
 - Right click copies the address or path.

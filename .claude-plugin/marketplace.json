@@ -17,6 +17,14 @@
       "description": "讓桌面角色 k-chan 顯示 agent 在做什麼:切到角色包定義的狀態(跑測試、出錯…),需要時跳出來找使用者;回完話時角色泡泡顯示你這次回覆的第一句(slug);也能幫使用者做一隻新角色並裝好(k-chan-make)",
       "category": "productivity",
       "keywords": ["herdr", "k-chan", "character", "status"]
+    },
+    {
+      "name": "k-links",
+      "source": "./k-links/tools/k-links",
+      "version": "0.1.0",
+      "description": "要你打開看或處理的東西(要 merge 的 PR、要看的檔),agent 在回覆最後各寫一行 👉;Herdr App 的 Links 面板會列出來",
+      "category": "productivity",
+      "keywords": ["herdr", "links", "handoff"]
     }
   ]
 }

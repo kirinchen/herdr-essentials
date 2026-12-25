@@ -5,7 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
-import { SCRIPT, FETCH, encodeJob, pick, describe, ago, opensIn } from "../k-links/mods/k-links/links.js";
+import { SCRIPT, FETCH, encodeJob, pick, describe, ago, opensIn, same, once, stamp, forYou, keepSeen } from "../k-links/mods/k-links/links.js";
 
 test("scripts travel as one argument on Windows: no double quotes", () => {
   assert.equal(SCRIPT.includes('"'), false);
@@ -77,4 +77,85 @@ test("pick, describe, ago", () => {
 test("opensIn: only what shows something goes to the system", () => {
   assert.equal(opensIn("/a/b.PNG"), "app");
   for (const f of ["run.exe", "a.sh", "a.bat", "x.desktop", "a.html", "a.md", "a.png.exe"]) assert.equal(opensIn(f), "text", f);
+});
+
+test("SCRIPT: 👉 lines, and what the replies end on", { skip: process.platform === "win32" }, () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "k-links-test-"));
+  try {
+    const work = path.join(home, "work"), id = "11111111-2222-3333-4444-555555555555", log = path.join(home, "projects/p", id + ".jsonl");
+    for (const d of [path.join(work, "a b"), path.join(home, "sessions"), path.dirname(log)]) fs.mkdirSync(d, { recursive: true });
+    for (const f of ["SPEC.md", "a b/說明.md"]) fs.writeFileSync(path.join(work, f), "x");
+    fs.writeFileSync(path.join(home, "sessions/77.json"), JSON.stringify({ sessionId: id }));
+    let n = 0;
+    const line = (type, text) => JSON.stringify({ type, timestamp: new Date(++n * 1000).toISOString(), cwd: work, message: { content: [{ type: "text", text }] } }) + "\n";
+    const ask = () => JSON.parse(execFileSync(process.execPath, ["-e", SCRIPT, encodeJob({ pid: 77 })], { env: { ...process.env, CLAUDE_CONFIG_DIR: home, XDG_CACHE_HOME: path.join(home, "cache") }, encoding: "utf8" }));
+    fs.writeFileSync(log, line("user", "👉 mine https://not.example/") + line("assistant", "先看 https://middle.example/") + line("assistant", `好了,見 https://end.example/。\n\n\`\`\`\n👉 範例 — x https://fence.example/\n\`\`\`\n
+👉 PR #74 — 要 merge https://github.com/o/r/pull/74
+- 👉 **[SPEC](SPEC.md)** — 看第 3 節
+👉 說明:看一下 \`${work}/a b/說明.md\`
+👉 不在的檔 ${work}/none.md
+👉 沒有連結的一句話`));
+    const first = ask(), at = (r) => r.marks.map((m) => [m.title, m.note, m.at.replace(work + "/", "")]);
+    assert.deepEqual(new Set(at(first).map(String)), new Set([["PR #74", "要 merge", "https://github.com/o/r/pull/74"], ["SPEC", "看第 3 節", "SPEC.md"], ["說明:看一下", null, "a b/說明.md"]].map(String)));
+    const replies = () => ask().items.filter((i) => i.reply).map((i) => i.at);
+    assert.ok(replies().includes("https://end.example/"));
+    assert.ok(!replies().includes("https://middle.example/"));
+    // More work in the same turn: the earlier text was not the reply after all.
+    fs.appendFileSync(log, line("assistant", "👉 PR #74 — 改好了,再看一次 https://github.com/o/r/pull/74/files"));
+    assert.ok(!replies().includes("https://end.example/"));
+    fs.appendFileSync(log, line("user", "ok") + line("assistant", "https://second.example/"));
+    assert.ok(replies().includes("https://second.example/") && replies().includes("https://github.com/o/r/pull/74/files"));
+    const you = forYou(ask());
+    assert.deepEqual(you.items.filter((i) => i.title === "PR #74").map((i) => i.note), ["改好了,再看一次"], "one row for a PR, the newest words");
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});
+
+test("SCRIPT: 👉 lines off a terminal, cut into its width", { skip: process.platform === "win32" }, () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "k-links-test-"));
+  try {
+    const file = path.join(home, "a-rather-long-folder-name-for-this-test", "SPEC.md");
+    fs.mkdirSync(path.dirname(file)); fs.writeFileSync(file, "x");
+    const cut = file.indexOf("for-this"), text = ["  👉 PR #74 — 要 merge", "  https://git.example/some-owner/a-rather-long-repository-na", "  me/pull/74", "  done", "",
+      "✦ 👉 SPEC — 看第 3 節", "  " + file.slice(0, cut), "  " + file.slice(cut), "  1", "👉 https://short.example/", "  下一段的字"].join("\n");
+    fs.writeFileSync(path.join(home, "hc"), `#!/bin/sh\ncat '${home}/out'\n`, { mode: 0o755 });
+    fs.writeFileSync(path.join(home, "out"), JSON.stringify({ text }));
+    const r = JSON.parse(execFileSync(process.execPath, ["-e", SCRIPT, encodeJob({ terminal: "t1", cols: 62, cwd: home })], { env: { ...process.env, PATH: home + ":" + process.env.PATH }, encoding: "utf8" }));
+    assert.equal(r.screen, true);
+    assert.deepEqual(r.marks.map((m) => [m.title, m.note, m.at]), [[null, null, "https://short.example/"], ["SPEC", "看第 3 節", file], ["PR #74", "要 merge", "https://git.example/some-owner/a-rather-long-repository-name/pull/74"]]);
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});
+
+test("same, once, forYou, keepSeen", () => {
+  const url = (at, more) => ({ kind: "url", at, time: 1, ...more });
+  const pr = same(url("https://github.com/O/r/pull/74"));
+  for (const u of ["https://github.com/o/r/pull/74/files?diff=split", "https://github.com/o/r/pull/74#issuecomment-1", "https://www.github.com/o/r/pull/74/"]) assert.equal(same(url(u)), pr, u);
+  assert.notEqual(same(url("https://github.com/o/r/pull/7")), pr);
+  assert.equal(same(url("https://a.example/x#top")), same(url("https://a.example/x/")));
+  assert.notEqual(same(url("https://a.example/#/one")), same(url("https://a.example/#/two")));
+  assert.notEqual(same(url("https://a.example/?p=1")), same(url("https://a.example/?p=2")));
+  assert.deepEqual(once([url("https://a.example/x#b"), url("https://a.example/x", { title: "X" })]).map((i) => [i.at, i.title]), [["https://a.example/x#b", "X"]]);
+  const mark = url("https://a.example/x", { title: "X", note: "look" }), list = { marks: [mark], items: [url("https://b.example/", { reply: 5 })] };
+  assert.equal(forYou(list).from, "marks");
+  assert.equal(forYou({ marks: [], items: list.items }).items[0].time, 5);
+  const done = { [same(mark)]: stamp(mark) };
+  assert.deepEqual([forYou(list, done).items.length, forYou(list, done).done.length], [0, 1]);
+  assert.equal(forYou({ marks: [{ ...mark, time: 2 }] }, done).items.length, 1, "handed over again");
+  const a = keepSeen(null, [mark], 100), b = keepSeen(a, [url("https://new.example/")], 200);
+  assert.deepEqual(a.map((m) => m.time), [0]);
+  assert.deepEqual(b.map((m) => [m.at, m.time]), [["https://new.example/", 200], ["https://a.example/x", 0]], "one that scrolled away stays");
+  assert.deepEqual(describe(mark), { name: "X", where: "look" });
+});
+
+test("setup.mjs: writes its block once, keeps what was there, takes it out again", { skip: process.platform === "win32" }, () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "k-links-test-"));
+  try {
+    const codex = path.join(home, ".codex/AGENTS.md"), setup = new URL("../k-links/tools/k-links/setup.mjs", import.meta.url).pathname;
+    fs.mkdirSync(path.dirname(codex)); fs.writeFileSync(codex, "# mine\n\nkeep this\n");
+    const go = (...a) => execFileSync(process.execPath, [setup, ...a], { env: { HOME: home, PATH: "/nonexistent" }, encoding: "utf8" });
+    go(); const once = fs.readFileSync(codex, "utf8");
+    assert.ok(once.startsWith("# mine\n\nkeep this\n\n<!-- k-links:start") && once.includes("👉"));
+    assert.equal(go(), ""); assert.equal(fs.readFileSync(codex, "utf8"), once);
+    assert.equal(fs.existsSync(path.join(home, ".gemini")), false, "not for agents that aren't here");
+    go("--remove"); assert.equal(fs.readFileSync(codex, "utf8"), "# mine\n\nkeep this\n");
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
 });

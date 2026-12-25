@@ -1,15 +1,16 @@
-// k-links (herdr-essentials): what this conversation is about. The links and files that came up in the
-// focused terminal's Claude Code conversation, newest first: files by when they were last changed,
-// links by when they were last mentioned. Read from the conversation Claude Code keeps on disk
-// (links.js, on the terminal's machine), so the agent has nothing to do and old conversations work too.
+// k-links (herdr-essentials): what the agent wants you to open. "For you" lists the 👉 lines of the focused
+// terminal's agent (a PR to merge, a file to look at; tools/k-links has the agents write them), one row for
+// each thing, newest first; ✓ puts one away until it is handed over again. The other views list every link
+// and file that came up in a Claude Code conversation. Claude Code is read from the conversation it keeps
+// on disk, any other agent from what is on its terminal (links.js, on the terminal's machine).
 // A click opens it, a right click copies it. Layout: a block { "mod": "k-links" }, in k-main the "links"
 // child of the side panel ("panel-body"); it reads only while it is shown.
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
-import { focused, spaces, layout, theme, run, exec, hc, window, notify, setShared, checking } from "herdr";
-import { SCRIPT, FETCH, encodeJob, pick, describe, ago, opensIn } from "./links.js";
+import { focused, spaces, layout, theme, run, exec, hc, window, notify, shared, setShared, checking } from "herdr";
+import { SCRIPT, FETCH, encodeJob, pick, describe, ago, opensIn, same, stamp, forYou, keepSeen } from "./links.js";
 
-const EVERY = 10000, ROWS = 250;
+const EVERY = 10000, ROWS = 250, DONE = "k-links.done"; // { conversation: { thing: stamp } }
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -37,7 +38,7 @@ async function node(script, job, on, timeout) {
 
 export default class Links extends View {
   init(_props, cx) {
-    this.kind = "all"; this.tools = false; this.query = "";
+    this.kind = "you"; this.showDone = false; this.tools = false; this.query = "";
     this.seen = new Map(); // terminal -> its last list, shown while the new one is read
     this.input = InputState.new({ placeholder: "Filter…" });
     this.input.on("change", (_e, cx) => { this.query = this.input.value(); cx.notify(); });
@@ -49,24 +50,22 @@ export default class Links extends View {
     if (!visible()) return;
     const at = target() ?? this.at;
     if (!at) return;
-    if (at.terminal !== this.at?.terminal) { this.error = null; this.none = null; }
+    if (at.terminal !== this.at?.terminal) { this.error = null; this.showDone = false; }
     this.at = at;
     if (this.reading === at.terminal) return;
     this.reading = at.terminal;
     cx.spawn(async (cx) => {
-      let error = null, none = null;
+      let error = null;
       try {
         const g = await hc(["get", at.terminal, "--json"]);
         const t = g.code === 0 ? JSON.parse(g.stdout) : null;
-        if (t?.status?.app !== "claude-code") none = "No Claude Code conversation in this terminal";
-        else {
-          const r = await node(SCRIPT, { pid: t.foreground?.pid }, at.on, 60000);
-          if (r.none) none = "This terminal's conversation wasn't found";
-          else this.seen.set(at.terminal, r.items);
-        }
+        if (!t) throw new Error((g.stderr || "hc get failed").trim().slice(0, 300));
+        const r = await node(SCRIPT, { pid: t.status?.app === "claude-code" ? t.foreground?.pid : null, terminal: at.terminal.split("/").pop(), cols: t.cols, cwd: t.foreground?.cwd ?? t.cwd }, at.on, 60000);
+        const was = this.seen.get(at.terminal), scope = r.session ?? `${at.terminal} ${t.created_ms}`;
+        this.seen.set(at.terminal, { ...r, scope, marks: r.screen ? keepSeen(was?.scope === scope ? was.marks : null, r.marks, Date.now()) : r.marks });
       } catch (e) { error = String(e?.message ?? e); }
       if (this.reading === at.terminal) this.reading = null;
-      if (this.at.terminal === at.terminal) { this.error = error; this.none = none; }
+      if (this.at.terminal === at.terminal) this.error = error;
       cx.notify();
     });
   }
@@ -91,6 +90,14 @@ export default class Links extends View {
     });
   }
 
+  // Kept for the last conversations it was used in.
+  setDone(scope, item, done) {
+    const all = { ...(shared(DONE) ?? {}) }, mine = { ...all[scope] };
+    delete all[scope]; delete mine[same(item)];
+    if (done) mine[same(item)] = stamp(item);
+    setShared(DONE, Object.fromEntries([...Object.entries(all), [scope, mine]].slice(-60)));
+  }
+
   copy(item, cx) {
     cx.write_to_clipboard(item.at);
     notify({ title: item.kind === "url" ? "Copied link" : "Copied path", body: item.at });
@@ -104,8 +111,10 @@ export default class Links extends View {
     if (shown && !this.shown && !checking()) this.refresh(cx);
     this.shown = shown;
 
-    const all = this.none ? [] : this.seen.get(this.at?.terminal);
-    const items = pick(all, this), time = Date.now();
+    const list = this.seen.get(this.at?.terminal), you = this.kind === "you", time = Date.now();
+    const mine = you && list ? forYou(list, shared(DONE)?.[list.scope]) : null;
+    const all = mine ? (this.showDone ? mine.done : mine.items) : list?.items;
+    const items = pick(all, you ? { query: this.query } : this);
     const chip = (id, text, on, tip, act) => div().id(id).flex_none().px(7).h(22).flex().items_center().rounded(5).text_size(11.5).cursor_pointer()
       .bg(on ? t.selected : t.background).text_color(on ? t.foreground : t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground))
       .tooltip(tip).on_click((_e, cx) => { act(); cx.notify(); }).child(text);
@@ -119,22 +128,31 @@ export default class Links extends View {
         .child(svg(`mods/k-links/${item.kind === "url" ? "link" : "file"}.svg`).size(14).flex_none().text_color(item.kind === "url" ? t.accent : t.muted))
         .child(v_flex().flex_1().min_w(0)
           .child(div().truncate().text_size(12.5).child(name))
-          .child(div().truncate().text_size(11).text_color(t.dim).child(where)))
-        .when(item.from === "edit", (el) => el.child(div().flex_none().text_size(10.5).text_color(t.ansi2).child("edited")))
-        .child(div().flex_none().text_size(11).text_color(t.dim).child(ago(item.time, time)));
+          .child(div().truncate().text_size(11).text_color(item.note ? t.accent : t.dim).child(where)))
+        .when(!you && item.from === "edit", (el) => el.child(div().flex_none().text_size(10.5).text_color(t.ansi2).child("edited")))
+        .when(item.time > 0, (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(ago(item.time, time))))
+        .when(you, (el) => el.child(div().id(`done-${i}`).flex_none().size(22).flex().items_center().justify_center().rounded(5).text_size(12).text_color(t.muted)
+          .hover((s) => s.bg(t.selected).text_color(t.foreground)).tooltip(this.showDone ? "Put it back" : "Done: hide it until the agent hands it over again")
+          .on_click((_e, cx) => { cx.stop_propagation(); this.setDone(list.scope, item, !this.showDone); cx.notify(); }).child(this.showDone ? "↺" : "✓")));
     };
-    const empty = this.error ?? this.none ?? (!this.at ? "No terminal" : !all ? "Reading the conversation…" : all.length ? "Nothing matches" : "No links or files yet");
+    const empty = this.error ?? (!this.at ? "No terminal" : !list ? "Reading the conversation…" : all.length ? "Nothing matches"
+      : you ? (this.showDone ? "Nothing here" : mine.done.length ? "All done" : "Nothing for you to open yet")
+      : list.screen ? "Every link and file: only for Claude Code. For other programs, see For you" : "No links or files yet");
+    const line = (text) => div().px(8).py(5).text_size(11).text_color(t.dim).child(text);
     return v_flex().id("k-links").size_full().min_h(0).rounded(10).overflow_hidden().bg(t.background).border_1().border_color(t.border).text_color(t.foreground).text_size(13)
-      .child(h_flex().h(42).flex_none().px(14).gap(4).items_center().border_b(1).border_color(t.border)
-        .child(div().font_semibold().child("Links")).child(div().flex_1())
+      .child(h_flex().h(42).flex_none().px(10).gap(4).items_center().border_b(1).border_color(t.border)
+        .child(kind("you", "For you", "What the agent wants you to open: its 👉 lines")).child(div().flex_1())
         .child(kind("all", "All", "Files and links")).child(kind("file", "Files", "Files that were changed or mentioned")).child(kind("url", "URLs", "Web links"))
-        .child(chip("links-tools", "+ output", this.tools, "Also links that were only in a tool's output (search results, logs)", () => { this.tools = !this.tools; })))
+        .when(!you, (el) => el.child(chip("links-tools", "+ output", this.tools, "Also links that were only in a tool's output (search results, logs)", () => { this.tools = !this.tools; }))))
       .child(h_flex().h(34).flex_none().px(14).items_center().border_b(1).border_color(t.border)
         .child(Input.new(this.input).flex_1().h_full().text_size(12.5).text_color(t.foreground)))
       .child(v_flex().id("links-list").flex_1().min_h(0).overflow_y_scrollbar().p(6)
         .when(Boolean(this.error) && items.length > 0, (el) => el.child(div().p(8).text_size(12).text_color(t.blocked).child(this.error)))
+        .when(mine?.from === "replies" && items.length > 0 && !this.showDone, (el) => el.child(line("No 👉 lines in this conversation: what the replies mention")))
         .children(items.slice(0, ROWS).map(row))
         .when(items.length > ROWS, (el) => el.child(div().p(8).text_size(11).text_color(t.dim).child(`${items.length - ROWS} older ones: type to filter`)))
-        .when(!items.length, (el) => el.child(div().p(8).text_size(12).text_color(this.error ? t.blocked : t.dim).child(empty))));
+        .when(!items.length, (el) => el.child(div().p(8).text_size(12).text_color(this.error ? t.blocked : t.dim).child(empty)))
+        .when(Boolean(mine) && (mine.done.length > 0 || this.showDone), (el) => el.child(div().id("links-done").px(8).py(5).text_size(11).text_color(t.muted).cursor_pointer().hover((s) => s.text_color(t.foreground))
+          .on_click((_e, cx) => { this.showDone = !this.showDone; cx.notify(); }).child(this.showDone ? "← Back" : `Show ${mine.done.length} done`))));
   }
 }

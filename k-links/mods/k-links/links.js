@@ -18,12 +18,53 @@ export function encodeJob(job) {
 /** What the panel shows: `kind` "all" | "file" | "url", `tools`: also what was only in a tool's output. */
 export function pick(items, { kind = "all", query = "", tools = false } = {}) {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-  return (items ?? []).filter((i) => (tools || i.from !== "tool") && (kind === "all" || i.kind === kind)
-    && words.every((w) => `${i.at} ${i.title ?? ""}`.toLowerCase().includes(w)));
+  return once(items).filter((i) => (tools || i.from !== "tool") && (kind === "all" || i.kind === kind)
+    && words.every((w) => `${i.at} ${i.title ?? ""} ${i.note ?? ""}`.toLowerCase().includes(w)));
 }
 
-/** The two lines of a row: { name, where }. */
+/** What makes two addresses the same thing: a PR's pages and comments are one PR, a page's anchors one page. */
+export function same(item) {
+  if (item.kind === "file") return item.at;
+  const pr = /^https?:\/\/[^/]+\/[^?#]+?\/(?:pull|issues|merge_requests)\/\d+(?=[/?#]|$)/i.exec(item.at);
+  return (pr ? pr[0].toLowerCase() : item.at.replace(/#(?![/!]).*$/, "")).replace(/^https?:\/\/(www\.)?/i, "").replace(/\/$/, "");
+}
+
+/** One row for each thing, the newest one. `items` come newest first. */
+export function once(items) {
+  const out = new Map();
+  for (const i of items ?? []) {
+    const key = same(i), had = out.get(key);
+    if (!had) out.set(key, i);
+    else if (!had.title && i.title) out.set(key, { ...had, title: i.title });
+  }
+  return [...out.values()];
+}
+
+/** What ✓ remembers: handed over again (later, or in other words) is a new stamp. */
+export const stamp = (item) => (item.seen ? `${item.title ?? ""}|${item.note ?? ""}` : String(item.time));
+
+/** "For you": the 👉 lines; a conversation without any: what the replies end on. `done`: { same: stamp }. */
+export function forYou(list, done = {}) {
+  const marks = list?.marks ?? [], from = marks.length ? "marks" : "replies";
+  const all = once(marks.length ? marks : (list?.items ?? []).filter((i) => i.reply).map((i) => ({ ...i, time: i.reply })).sort((a, b) => b.time - a.time));
+  const isDone = (i) => done[same(i)] === stamp(i);
+  return { from, items: all.filter((i) => !isDone(i)), done: all.filter(isDone) };
+}
+
+/** Lines read off a screen have no time: when they were first seen here. Ones that scrolled away stay. */
+export function keepSeen(was, marks, now) {
+  const old = new Map((was ?? []).map((m) => [same(m), m]));
+  const fresh = marks.map((m) => {
+    const had = old.get(same(m));
+    old.delete(same(m));
+    return { ...m, seen: true, time: had && stamp(had) === stamp({ ...m, seen: true }) ? had.time : was ? now : 0 };
+  });
+  return [...fresh, ...old.values()].sort((a, b) => b.time - a.time).slice(0, 100);
+}
+
+/** The two lines of a row: { name, where }. A 👉 line has what to do there. */
 export function describe(item) {
+  if (item.note) return { name: item.title || describe({ ...item, note: null }).name, where: item.note };
   if (item.kind === "file") {
     const cut = Math.max(item.at.lastIndexOf("/"), item.at.lastIndexOf("\\"));
     return { name: item.at.slice(cut + 1), where: item.at.slice(0, Math.max(cut, 1)) };
@@ -50,7 +91,7 @@ export const opensIn = (path) => (/\.(png|jpe?g|gif|webp|bmp|pdf|mp4|mov|webm|mk
 // and the next run reads only what came after.
 export const SCRIPT = String.raw`
 const fs = require('fs'), os = require('os'), path = require('path'), cp = require('child_process');
-const VERSION = 1, KEEP = { tool: 600, shell: 2000, said: 2000, edit: 2000 }, SHOW = 400;
+const VERSION = 2, KEEP = { tool: 600, shell: 2000, said: 2000, edit: 2000 }, SHOW = 400;
 const job = JSON.parse(Buffer.from(process.argv[1], 'base64').toString('utf8'));
 const win = process.platform === 'win32', home = os.homedir();
 const base = process.env.CLAUDE_CONFIG_DIR || path.join(home, '.claude');
@@ -78,10 +119,11 @@ function transcript(id) {
   return best && best.file;
 }
 const RANK = { tool: 0, shell: 1, said: 2, edit: 3 };
-let found = new Map();
+let found = new Map(), marks = new Map(), touched = null, last = null;
 function add(kind, at, time, from, title) {
   if (!at || at.length > 1500) return;
   const key = kind + ' ' + at, was = found.get(key);
+  if (touched) touched.add(key);
   const next = was || { kind: kind, at: at, time: 0, from: from, title: null };
   if (from === 'shell' && !next.shell) next.shell = time; // the first command that named it
   if (RANK[from] > RANK[next.from]) next.from = from;
@@ -123,6 +165,50 @@ function text(s, time, from, cwd) {
   s = s.replace(/\x60([^\x60\n]{2,400})\x60/g, (all, p) => { file(p); return ' '; });
   s.replace(/(^|[\s(\[\x22'\u3000-\u303f\uff00-\uff20])((?:~?\/|[A-Za-z]:[\\/])[^\s\x22'<>|\u3000-\u303f\uff00-\uff20]{2,400})/g, (all, b, p) => { file(tidy(p)); return all; });
 }
+// A line that hands something over: <pointing hand> <what it is> - <what to do> <address or path>.
+const MARK = /^[\s*_#|\u2022\u2502\u2726\u25cf\u23fa-]*(?:\d+[.)]\s+)?[*_]*\u{1f449}[\u{1f3fb}-\u{1f3ff}\ufe0f]?\s*(.+)$/u;
+function mark(line, time, cwd) {
+  const m = MARK.exec(line);
+  if (!m) return;
+  let kind = null, at = null;
+  const take = (k, a) => { if (at || !a) return false; kind = k; at = a; return true; };
+  const link = (u) => { u = tidy(u); return good(u) && take('url', u); };
+  let rest = m[1].replace(/\[([^\]\n]{0,300})\]\(<?((?:[^()\s<>]|\([^()\s]*\))+)>?\)/g, (all, title, to) => {
+    let p = to; try { p = decodeURIComponent(to); } catch (e) {}
+    return (/^https?:/i.test(to) ? link(to) : take('file', whole(p, cwd))) ? title : all;
+  });
+  rest = rest.replace(LINK, (u) => (link(u) ? ' ' : u));
+  rest = rest.replace(/\x60([^\x60]{2,600})\x60/g, (all, p) => (take('file', whole(p, cwd)) ? ' ' : all));
+  rest = rest.replace(/(^|\s)((?:~?[\\/]|[A-Za-z]:[\\/])\S+)/g, (all, b, p) => (take('file', whole(tidy(p), cwd)) ? ' ' : all));
+  if (!at) return;
+  const said = rest.replace(/[\x60*]/g, '').replace(/<>|\(\s*\)/g, ' ').replace(/\s+/g, ' ').trim(), cut = /\s*(?:[\u2014\u2013]+|\s-+\s)\s*/.exec(said);
+  const clean = (t) => t.replace(/^[\s:\uff1a,\uff0c\u2014\u2013\u2192-]+|[\s:\uff1a,\uff0c\u2014\u2013\u2192-]+$/g, '').slice(0, 200) || null;
+  const key = kind + ' ' + at;
+  marks.delete(key);
+  marks.set(key, { kind: kind, at: at, title: clean(cut ? said.slice(0, cut.index) : said), note: cut ? clean(said.slice(cut.index + cut[0].length)) : null, time: time });
+}
+// The same lines off a terminal's screen and history, for every other program: a line that was too long
+// for it goes on in the next one, addresses cut in the middle.
+const wide = (s) => { let n = 0; for (const c of s) n += /[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe6f\uff00-\uff60\u{1f300}-\u{1faff}\u{20000}-\u{3fffd}]/u.test(c) ? 2 : 1; return n; };
+function screen() {
+  const r = cp.spawnSync('hc', ['read', job.terminal, '--lines', '3000', '--json'], { encoding: 'utf8', maxBuffer: 64e6, windowsHide: true, timeout: 20000 });
+  if (r.status !== 0) throw new Error(String(r.error || r.stderr || 'hc ' + r.status));
+  const rows = JSON.parse(r.stdout).text.split('\n').map((l) => l.replace(/[\s\u2502]+$/, '')), room = (job.cols || 80) - 3;
+  for (let i = 0; i < rows.length; i++) {
+    if (!MARK.test(rows[i])) continue;
+    let s = rows[i], before = s;
+    for (let j = i + 1; j < rows.length && j < i + 12; j++) {
+      const next = rows[j].replace(/^[\s\u2502]+/, ''), word = next.split(/\s/)[0];
+      if (!next || MARK.test(rows[j]) || /^[\u2500-\u259f]/.test(next)) break;
+      if (wide(before) + 1 + wide(word) <= room) break; // it had room: the line ended there
+      const open = /(?:https?:\/\/|(?:^|\s)(?:~?\/|[A-Za-z]:[\\/]))\S*$/i.test(s);
+      if (open && !/^[\x21-\x7e]+$/.test(word)) break;
+      s += (open ? '' : ' ') + next;
+      before = rows[j];
+    }
+    mark(s, 0, job.cwd);
+  }
+}
 // The files a command names. Only the ones changed since are shown (main): many agents write files this way.
 function shell(command, time, cwd) {
   const cd = /(?:^|[;&\n])\s*cd\s+(?:--\s+)?[\x22']?([^\s;&|\x22']+)/.exec(command), into = cd && whole(cd[1].replace(/([^\\/])$/, '$1/'), cwd);
@@ -133,6 +219,10 @@ function shell(command, time, cwd) {
 }
 const ASCII = '[^\\s<>\\x22\'\\x60|\\\\^\\u2018-\\u201f\\u2026\\u3000-\\u9fff\\uac00-\\ud7ff\\uf900-\\ufaff\\uff00-\\uffef]', CJK = '[\\u3040-\\u30ff\\u3400-\\u9fff\\uac00-\\ud7ff]';
 const PART = ASCII.replace('[^', '[^/'), LINK = new RegExp('https?://' + PART + '+(?:/' + PART + '+)+/' + CJK + '(?:' + CJK + '|[\\w.%/#=&?~+-])*|https?://' + ASCII + '+', 'gi');
+function reply() {
+  if (last) for (const k of last.keys) { const i = found.get(k); if (i) i.reply = last.time; }
+  last = null;
+}
 const plain = (c) => (typeof c === 'string' ? c : Array.isArray(c) ? c.filter((b) => b && b.type === 'text').map((b) => b.text).join('\n') : '');
 function record(line, helper) {
   // Cheap look first: most lines have nothing in them, and some are megabytes (pictures).
@@ -144,7 +234,16 @@ function record(line, helper) {
   const parts = typeof m.content === 'string' ? [{ type: 'text', text: m.content }] : Array.isArray(m.content) ? m.content : [];
   for (const b of parts) {
     if (!b) continue;
-    if (b.type === 'text') { if (!helper && !d.isMeta && !d.isCompactSummary) text(b.text, time, 'said', d.cwd); }
+    if (b.type === 'text') {
+      if (helper || d.isMeta || d.isCompactSummary || typeof b.text !== 'string') continue;
+      // What the agent said last before the person's next message: its reply.
+      if (d.type === 'user') reply(); else touched = new Set();
+      text(b.text, time, 'said', d.cwd);
+      if (d.type === 'user') continue;
+      last = { keys: [...touched], time: time };
+      touched = null;
+      for (const l of b.text.replace(/^\s*(\x60{3,}|~{3,})[\s\S]*?(?:^\s*\1|(?![\s\S]))/gm, '').split('\n')) mark(l, time, d.cwd);
+    }
     else if (b.type === 'tool_use' && /^(Write|Edit|MultiEdit|NotebookEdit)$/.test(b.name)) { const p = b.input && (b.input.file_path || b.input.notebook_path); if (typeof p === 'string') { const f = whole(p, d.cwd); if (f) add('file', f, time, 'edit'); } }
     else if (b.type === 'tool_use' && /^(Bash|PowerShell)$/.test(b.name) && b.input && typeof b.input.command === 'string') shell(b.input.command, time, d.cwd);
     else if (b.type === 'tool_result' && !helper) text(plain(b.content).slice(0, 200000), time, 'tool', d.cwd);
@@ -170,17 +269,21 @@ function lines(file, from, each) {
   } finally { fs.closeSync(fd); }
 }
 function main() {
-  const s = session();
-  if (!s) return say({ none: true });
+  const s = job.pid ? session() : null;
+  if (!s) {
+    if (!job.terminal) return say({ none: true });
+    screen();
+    return say({ screen: true, items: [], marks: there([...marks.values()].reverse()) });
+  }
   const file = transcript(s.sessionId);
-  if (!file) return say({ session: s.sessionId, items: [] });
+  if (!file) return say({ session: s.sessionId, items: [], marks: [] });
   const cache = path.join(process.env.XDG_CACHE_HOME || path.join(home, '.cache'), 'k-links'), kept = path.join(cache, s.sessionId + '.json');
   let read = {};
-  try { const k = JSON.parse(fs.readFileSync(kept, 'utf8')); if (k.version === VERSION && k.file === file) { read = k.read; found = new Map(k.items.map((i) => [i.kind + ' ' + i.at, i])); } } catch (e) {}
+  try { const k = JSON.parse(fs.readFileSync(kept, 'utf8')); if (k.version === VERSION && k.file === file) { read = k.read; found = new Map(k.items.map((i) => [i.kind + ' ' + i.at, i])); marks = new Map(k.marks.map((i) => [i.kind + ' ' + i.at, i])); last = k.last; } } catch (e) {}
   const files = [file], helpers = path.join(file.slice(0, -6), 'subagents');
   try { for (const f of fs.readdirSync(helpers)) if (f.endsWith('.jsonl')) files.push(path.join(helpers, f)); } catch (e) {}
   // Written over with something shorter: from the start again.
-  if (files.some((f) => read[f] > fs.statSync(f).size)) { read = {}; found = new Map(); }
+  if (files.some((f) => read[f] > fs.statSync(f).size)) { read = {}; found = new Map(); marks = new Map(); last = null; }
   let changed = false;
   for (const f of files) {
     const from = read[f] || 0, to = lines(f, from, (l) => record(l, f !== file));
@@ -191,24 +294,27 @@ function main() {
     const of = [...found].filter((e) => e[1].from === from);
     if (of.length > KEEP[from]) for (const e of of.sort((a, b) => b[1].time - a[1].time).slice(KEEP[from])) found.delete(e[0]);
   }
+  marks = new Map([...marks].slice(-300));
   if (changed) try {
     fs.mkdirSync(cache, { recursive: true, mode: 0o700 });
     const tmp = kept + '.' + process.pid;
-    fs.writeFileSync(tmp, JSON.stringify({ version: VERSION, file: file, read: read, items: [...found.values()] }), { mode: 0o600 });
+    fs.writeFileSync(tmp, JSON.stringify({ version: VERSION, file: file, read: read, items: [...found.values()], marks: [...marks.values()], last: last }), { mode: 0o600 });
     fs.renameSync(tmp, kept);
     for (const f of fs.readdirSync(cache)) { const p = path.join(cache, f); if (Date.now() - fs.statSync(p).mtimeMs > 30 * 86400000) fs.unlinkSync(p); }
   } catch (e) {}
+  reply(); // the one it ends on; the kept copy still waits for what comes
   // A file counts when it is there now, by when it was last changed; a link by when it was last said.
   const items = [];
   for (const i of found.values()) {
     if (i.kind === 'url') { items.push(i); continue; }
     try { const st = fs.statSync(i.at); const at = Math.round(st.mtimeMs), changed = i.shell && at >= i.shell - 1000;
-      if (st.isFile() && (changed || i.from !== 'shell')) items.push({ kind: i.kind, at: i.at, title: i.title, from: changed ? 'edit' : i.from, time: at }); } catch (e) {}
+      if (st.isFile() && (changed || i.from !== 'shell')) items.push({ kind: i.kind, at: i.at, title: i.title, from: changed ? 'edit' : i.from, time: at, reply: i.reply }); } catch (e) {}
   }
   items.sort((a, b) => b.time - a.time);
   const main = items.filter((i) => i.from !== 'tool').slice(0, SHOW), tools = items.filter((i) => i.from === 'tool').slice(0, SHOW / 2);
-  say({ session: s.sessionId, items: main.concat(tools).sort((a, b) => b.time - a.time) });
+  say({ session: s.sessionId, items: main.concat(tools).sort((a, b) => b.time - a.time), marks: there([...marks.values()].sort((a, b) => b.time - a.time)) });
 }
+function there(list) { return list.filter((i) => { try { return i.kind === 'url' || fs.statSync(i.at).isFile(); } catch (e) { return false; } }); }
 try { main(); } catch (e) { say({ error: String(e && e.message || e).slice(0, 400) }); }
 `;
 

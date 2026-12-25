@@ -3,14 +3,15 @@
 # 用法:./install.sh            預設 symlink:App home 的 mods/k-* 指到這個 repo,改 repo 即生效,直接 git commit
 #      ./install.sh --copy     複製一份(Windows 沒開 symlink 權限時用);之後改動要重跑才會更新
 #      ./install.sh --build-k-float   k-float 的輔助程式用這台的 cargo 從原始碼編(預設先下載預編檔,沒有才編)
+#      ./install.sh --no-agent-rule   不要告訴這台的 agent 寫 👉 行(k-links;拿掉:node k-links/tools/k-links/setup.mjs --remove)
 #      (預設 home ~/.config/herdr-app;HERDR_APP_HOME 可改)
 # 之後:herdr-app do layout.switch --name k-main     回原樣:layout.switch --name main
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 H=${HERDR_APP_HOME:-$HOME/.config/herdr-app}
 [ -d "$H/layouts" ] || { echo "找不到 $H/layouts:先開過一次 Herdr App" >&2; exit 1; }
-MODE=link; KFLOAT=prebuilt
-for a in "$@"; do case "$a" in --copy) MODE=copy;; --build-k-float) KFLOAT=source;; *) echo "不認得的參數:$a" >&2; exit 1;; esac; done
+MODE=link; KFLOAT=prebuilt; RULE=yes
+for a in "$@"; do case "$a" in --copy) MODE=copy;; --build-k-float) KFLOAT=source;; --no-agent-rule) RULE=no;; *) echo "不認得的參數:$a" >&2; exit 1;; esac; done
 # Windows(Git Bash)沒有 symlink 權限時,ln -s 會默默改成複製,之後 git pull 不會生效。
 # 改成要嘛建真的 symlink、要嘛失敗,再先試一次:不行就自動改用複製模式。
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) export MSYS="${MSYS:+$MSYS }winsymlinks:nativestrict" CYGWIN="${CYGWIN:+$CYGWIN }winsymlinks:nativestrict";; esac
@@ -267,4 +268,6 @@ else
     else if (s.statusLine) console.error("statusline: Claude Code 已有別的 statusLine,沒換;要顯示模型 / 強度,在它裡面呼叫 " + cmd + "(把 stdin 轉給它)");
     else { fs.mkdirSync(require("path").dirname(f), { recursive: true }); s.statusLine = { type: "command", command: cmd }; fs.writeFileSync(f, JSON.stringify(s, null, 2) + "\n"); console.log("statusline: Claude Code 加上 herdr-statusline(Agents 列顯示模型 / 強度,新開的 session 生效)"); }'
 fi
+# k-links 的 👉 規則:讓這台的 agent(Claude Code / Codex / Gemini CLI、Antigravity)在回覆最後寫要你打開的東西。有哪個就裝哪個;出錯不擋安裝。
+if [ "$RULE" = yes ] && command -v node >/dev/null; then node "$HERE/k-links/tools/k-links/setup.mjs" || echo "k-links: 👉 規則沒裝好(mod 照常能用)" >&2; fi
 command -v herdr-app >/dev/null && for m in $(printf "%s\n" "$HERE"/*/mods/*/ | xargs -n1 basename | sort -u); do herdr-app check "$H/mods/$m" 2>&1 | grep -v libEGL; done

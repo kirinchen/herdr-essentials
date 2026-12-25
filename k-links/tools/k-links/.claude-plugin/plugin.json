@@ -1,0 +1,8 @@
+{
+  "name": "k-links",
+  "version": "0.1.0",
+  "description": "Has the agent end its reply with a 👉 line for each thing you need to open (a PR to merge, a file to review); the Herdr App panel Links lists them",
+  "author": { "name": "Kirin" },
+  "homepage": "https://github.com/kirinchen/herdr-essentials",
+  "license": "MIT"
+}

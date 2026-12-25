@@ -180,6 +180,19 @@ if grep -q '"k-attach"' "$K" && ! grep -q '"k-lens"' "$K"; then
     fs.writeFileSync(f, JSON.stringify(l, null, 2) + "\n");'; then echo "layout: k-main 的 Attach 左邊放 k-lens(Capture)"
   else echo "layout: k-lens 沒放進 k-main(找不到 k-attach 或沒有 node)" >&2; fi
 fi
+# k-links(Links:這段對話提到的連結與改過的檔):右側面板 Files / Changes 旁邊多一頁,按鈕在 k-status。重跑不會重複放。
+if ! grep -q '"k-links"' "$K"; then
+  if command -v node >/dev/null && K="$K" node -e '
+    const fs = require("fs"), f = process.env.K, l = JSON.parse(fs.readFileSync(f, "utf8"));
+    let done = false;
+    (function walk(n) {
+      if (!done && n.id === "panel-body" && n.type === "stack") { n.children.push({ id: "links", type: "block", content: { mod: "k-links" } }); done = true; }
+      (n.children ?? []).forEach(walk);
+    })(l);
+    if (!done) process.exit(1);
+    fs.writeFileSync(f, JSON.stringify(l, null, 2) + "\n");'; then echo "layout: k-main 的右側面板加上 k-links(Links)"
+  else echo "layout: k-links 沒放進 k-main(找不到右側面板 panel-body 或沒有 node)" >&2; fi
+fi
 # k-pick 的快捷鍵 ctrl-f12(對話框開著時只能用快捷鍵開,點標題列的準心會先關掉對話框)。已綁別的就不動。
 KJ=$H/keys.json
 if [ -e "$KJ" ]; then

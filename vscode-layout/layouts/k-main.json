@@ -140,6 +140,13 @@
                       "content": {
                         "mod": "changes"
                       }
+                    },
+                    {
+                      "id": "links",
+                      "type": "block",
+                      "content": {
+                        "mod": "k-links"
+                      }
                     }
                   ],
                   "active": "files"

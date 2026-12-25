@@ -1,11 +1,12 @@
 // k-status (herdr-essentials): the shipped workspace-status (the bar under the terminals), plus the
-// buttons that used to sit right of the tabs: Files, Changes. That leaves the tab bar to the tabs.
+// buttons that used to sit right of the tabs: Files, Changes, and Links when the layout has k-links.
+// The machine isn't here: the pane header (k-pane) says it. The palette hint goes when there is no room.
 // Attach and Paste shot are k-attach, a block of its own at the right end of the bar.
 // The branch opens its GitHub page; next to it, the repo's open PR count opens its pull requests
 // (github.js: remote → owner/repo, gh or the anonymous API, cached).
 import { View, div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { spaces, agents, theme, run, window, keys, shared, layout, exec } from "herdr";
+import { spaces, agents, theme, run, window, keys, shared, layout, exec, settings } from "herdr";
 import { parseRemote, pickRemote, branchUrl, pullsUrl, openPulls, Cache } from "./github.js";
 
 // A space's remote rarely changes: look again each minute. PR counts: every 5 minutes per repo.
@@ -55,7 +56,7 @@ export default class WorkspaceStatus extends View {
       .tooltip(url).on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation(); cx.open_url(url); });
     const list = agents();
     const needs = list.filter(a => a.status === "blocked").length;
-    const label = (icon, text) => h_flex().gap(6).items_center().child(svg(`mods/workspace-chrome/${icon}.svg`).size(13)).child(text);
+    const label = (icon, text) => h_flex().gap(6).items_center().min_w(0).child(svg(`mods/workspace-chrome/${icon}.svg`).size(13).flex_none()).child(div().min_w(0).truncate().child(text));
     const stop = (_e, cx) => cx.stop_propagation();
     const button = (id, text, icon, on) => h_flex().id(id).h(22).px(7).gap(5).flex_none().items_center().rounded(5)
       .bg(on ? t.selected : t.chrome).text_color(on ? t.foreground : t.muted)
@@ -71,17 +72,25 @@ export default class WorkspaceStatus extends View {
         else { run("layout.select", { stack: "panel-body", child: id }); run("layout.show", { id: "panel" }); }
       });
     };
-    return h_flex().size_full().px(14).gap(16).items_center().bg(t.chrome).border_t(1).border_color(t.border).text_size(11.8).text_color(t.muted)
-      .child(label(space?.machine ? "server" : "monitor", space?.machine ?? "This computer"))
-      .when(Boolean(space?.branch), el => el.child(gh ? link("status-branch", label("branch", space.branch), branchUrl(gh, space.branch)) : label("branch", space.branch)))
-      .when(typeof prs === "number", el => el.child(link("status-prs", h_flex().gap(5).items_center().child(svg("mods/k-status/pull-request.svg").size(13))
+    const tight = this.width < 480;
+    const roomy = this.width === undefined || this.width >= 620;
+    return h_flex().id("k-status").size_full().min_w(0).overflow_hidden()
+      .on_size_change((size, cx) => {
+        const width = size.width / settings().zoom, was = this.width;
+        this.width = width;
+        if (was === undefined || (was >= 620) !== (width >= 620) || (was < 480) !== (width < 480)) cx.notify();
+      })
+      .px(tight ? 10 : 14).gap(tight ? 10 : 16).items_center().bg(t.chrome).border_t(1).border_color(t.border).text_size(11.8).text_color(t.muted)
+      .when(Boolean(space?.branch), el => el.child(gh ? link("status-branch", label("branch", space.branch), branchUrl(gh, space.branch)).flex_initial() : label("branch", space.branch).flex_initial()))
+      .when(typeof prs === "number", el => el.child(link("status-prs", h_flex().gap(5).flex_none().items_center().child(svg("mods/k-status/pull-request.svg").size(13))
         .child(`${prs} ${prs === 1 ? "PR" : "PRs"}`), pullsUrl(gh))))
-      .child(h_flex().gap(6).items_center().child(div().size(6).rounded(3).bg(t.dim)).child(`${list.length} ${list.length === 1 ? "agent" : "agents"}`)
+      .child(h_flex().gap(6).flex_none().items_center().child(div().size(6).rounded(3).bg(t.dim)).child(`${list.length} ${list.length === 1 ? "agent" : "agents"}`)
         .when(needs > 0, el => el.child(div().text_color(t.blocked).child(`· ${needs} ${needs === 1 ? "needs" : "need"} you`))))
       .child(div().flex_1())
       .child(h_flex().gap(2).items_center().flex_none()
         .when(Boolean(panel) && enabled.includes("files"), el => el.child(panelButton("files", "Files", "mods/files/file.svg")))
-        .when(Boolean(panel) && enabled.includes("changes"), el => el.child(panelButton("changes", "Changes", "mods/changes/changes.svg"))))
-      .child(div().id("palette").text_color(t.dim).on_click(() => run("app.palette")).child(this.hint(t)));
+        .when(Boolean(panel) && enabled.includes("changes"), el => el.child(panelButton("changes", "Changes", "mods/changes/changes.svg")))
+        .when(Boolean(panel) && Boolean(find(body, "links")), el => el.child(panelButton("links", "Links", "mods/k-links/link.svg"))))
+      .when(roomy, el => el.child(div().id("palette").flex_none().text_color(t.dim).on_click(() => run("app.palette")).child(this.hint(t))));
   }
 }

@@ -25,7 +25,12 @@ seen=" "
 for m in "$HERE"/*/mods/*/; do
   name=$(basename "$m"); src=${m%/}; dst=$H/mods/$name
   case "$seen" in *" $name "*) continue;; esac; seen="$seen$name "
-  if [ -L "$dst" ] || [ -d "$dst" ]; then rm -rf "$dst"; fi    # 不管之前是 copy 還是 link,都重做
+  # 不管之前是 copy 還是 link,都重做。Windows 上 App 正在讀那個資料夾時刪不掉:等一下再試,還是不行而連結本來就對,就留著。
+  if [ -L "$dst" ] || [ -d "$dst" ]; then
+    for i in 1 2 3 4 5; do rm -rf "$dst" 2>/dev/null && break; sleep 1; done
+    if [ -L "$dst" ] && [ "$MODE" = link ] && [ "$(readlink "$dst")" = "$src" ]; then echo "mod: $name 使用中,連結沒重做(App 沒換成新版就重開它)" >&2; continue; fi
+    if [ -L "$dst" ] || [ -d "$dst" ]; then echo "mod: $name 刪不掉(使用中?),關掉 Herdr App 再跑一次" >&2; exit 1; fi
+  fi
   if [ "$MODE" = link ]; then ln -s "$src" "$dst"; echo "mod: $name -> $src"
   else mkdir -p "$dst"; cp -r "$src/." "$dst/"; echo "mod: $name (copy)"; fi
 done

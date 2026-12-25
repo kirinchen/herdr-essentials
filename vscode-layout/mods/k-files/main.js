@@ -3,10 +3,12 @@
 // Files on this computer can be edited (Markdown in Source) and saved with Ctrl+S; a file changed
 // on disk since it was opened is never overwritten without asking. Leaving a file with unsaved
 // changes saves it (edit.js); if that can't be done the draft is kept and shown when it's reopened.
+// Another mod can have a file opened here: setShared("k-files.open", { path (whole), on (machine or null),
+// at (Date.now()), back? (the panel "←" goes to) }), then select this panel. k-links does.
 // A lazy file browser for the focused pane's folder, with bounded previews.
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, Editor, EditorState, TextView } from "gpui-base";
-import { spaces, panes, focused, exec, readTextFile, writeTextFile, watchFolder, theme, settings, window, notify } from "herdr";
+import { spaces, panes, focused, exec, readTextFile, writeTextFile, watchFolder, theme, settings, window, notify, shared, run } from "herdr";
 import { eolOf, withEol, saveText, readOnlyReason, iconColor } from "./edit.js";
 
 function location() {
@@ -17,6 +19,7 @@ function location() {
 }
 const key = () => JSON.stringify(location());
 const LANG = { ts: "js", tsx: "js", mts: "js", cts: "js", jsx: "js", mjs: "js", toml: "yaml", jsonc: "json", svelte: "html", vue: "html" };
+const isWhole = (path) => /^([\\/]|[A-Za-z]:[\\/])/.test(path);
 const PER_FOLDER = 500, TOTAL = 5000;
 // k-files: these open rendered; Source shows the text as before.
 const isMarkdown = (path) => /\.(md|markdown|mdx|mkd)$/i.test(path ?? "");
@@ -164,7 +167,7 @@ export default class Files extends View {
     const context = this.context, root = this.root, on = this.on;
     cx.spawn(async cx => {
       try {
-        const full = `${root}/${path}`;
+        const full = isWhole(path) ? path : `${root}/${path}`;
         const text = await readTextFile(full, { on });
         if (this.file !== path || !this.current(context)) return;
         if (text === null) { this.fileError = "This file is no longer available"; return; }
@@ -182,7 +185,7 @@ export default class Files extends View {
         if (!lock) {
           // `clean`: the editor's own text of what's on disk (it may turn \r\n into \n).
           const clean = draft ? text.replace(/\r\n/g, "\n") : this.code.value();
-          this.edit = { full, name: path.split("/").pop(), disk: draft ? draft.disk : text, clean, eol: eolOf(text) };
+          this.edit = { full, name: path.split(/[\\/]/).pop(), disk: draft ? draft.disk : text, clean, eol: eolOf(text) };
           if (draft) {
             this.drafts.delete(full);
             this.conflict = draft.conflict ?? (draft.disk !== text ? { disk: text } : null);
@@ -251,6 +254,12 @@ export default class Files extends View {
 
   render(cx) {
     if (key() !== this.context?.key) this.refresh(cx);
+    // k-files: a file another mod asked for; an old request (shared data outlives a restart) is not one.
+    const ask = shared("k-files.open");
+    if (ask && ask.at !== this.asked) {
+      this.asked = ask.at;
+      if (typeof ask.path === "string" && Date.now() - ask.at < 5000 && (ask.on ?? null) === (this.on ?? null)) { this.show(ask.path, cx); this.back = { path: ask.path, to: ask.back }; }
+    }
     const t = theme();
     const chip = (id, text, onClick, color, bg) => div().id(id).flex_none().px(7).h(22).flex().items_center().rounded(5)
       .text_size(11.5).text_color(color ?? t.muted).bg(bg ?? t.raised ?? t.hover).cursor_pointer().hover(s => s.text_color(t.foreground))
@@ -270,7 +279,11 @@ export default class Files extends View {
         }
       })
       .child(h_flex().h(42).flex_none().px(14).gap(8).items_center().border_b(1).border_color(t.border)
-        .when(Boolean(this.file), el => el.child(div().id("files-back").w(20).cursor_pointer().text_color(t.muted).on_click((_e, cx) => { this.show(null); cx.notify(); }).child("←")))
+        .when(Boolean(this.file), el => el.child(div().id("files-back").w(20).cursor_pointer().text_color(t.muted).on_click((_e, cx) => {
+          const to = this.back?.path === this.file ? this.back.to : null;
+          this.show(null); this.back = null; cx.notify();
+          if (to) run("layout.select", { stack: "panel-body", child: to });
+        }).child("←")))
         .child(div().font_semibold().child("Files"))
         .child(div().flex_1().min_w(0).truncate().text_right().text_size(12).text_color(this.dirty ? t.foreground : t.dim)
           .child((this.dirty ? "● " : "") + (this.file ?? this.root?.split(/[\\/]/).pop() ?? "")))

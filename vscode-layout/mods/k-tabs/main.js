@@ -233,7 +233,8 @@ export default class Tabs extends View {
       ? Math.max(10, (root.traffic_lights[0] + 64) / settings().zoom - (sidebar?.hidden ? 0 : sidebar?.size?.px ?? 0))
       : 10;
     const panel = find(root, "panel"), body = find(root, "panel-body");
-    const enabled = shared("workspace.panels") ?? ["files", "changes"];
+    // k-links has no switch of its own: it counts when the layout has it.
+    const enabled = [...(shared("workspace.panels") ?? ["files", "changes"]), ...(find(body, "links") ? ["links"] : [])];
     this.syncPanel(space, panel, body, enabled);
     // k-tabs: several lines when asked for; the block is as tall as the lines need (one line: 42).
     const multi = shared("k-tabs.multiline") === true;
